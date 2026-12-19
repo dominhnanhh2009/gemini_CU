@@ -1,0 +1,126 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #111827;
+  color: #f8fafc;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 12px;
+  user-select: none;
+}
+
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 0 10px;
+  border: 1px solid #475569;
+  border-radius: 6px;
+}
+
+.drag-handle {
+  color: #94a3b8;
+  font-size: 14px;
+  cursor: grab;
+  padding: 2px 3px;
+  line-height: 1;
+}
+
+.drag-handle.locked {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ov-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.ov-idle {
+  background: #334155;
+  color: #e2e8f0;
+}
+
+.ov-running {
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+.ov-paused {
+  background: #b45309;
+  color: #ffffff;
+}
+
+.ov-stopped {
+  background: #991b1b;
+  color: #fecaca;
+}
+
+.ov-done {
+  background: #15803d;
+  color: #ffffff;
+}
+
+.ov-step,
+.ov-elapsed {
+  font-variant-numeric: tabular-nums;
+  font-family: Consolas, monospace;
+  color: #cbd5e1;
+  flex-shrink: 0;
+}
+
+.ov-action {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #e2e8f0;
+}
+
+.ov-btn {
+  border: none;
+  border-radius: 5px;
+  padding: 5px 10px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ov-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ov-pause {
+  background: #334155;
+  color: #f8fafc;
+}
+
+.ov-pause:hover:not(:disabled) {
+  background: #475569;
+}
+
+.ov-stop {
+  background: #dc2626;
+  color: #ffffff;
+  padding: 6px 14px;
+  letter-spacing: 0.04em;
+}
+
+.ov-stop:hover:not(:disabled) {
+  background: #b91c1c;
+}

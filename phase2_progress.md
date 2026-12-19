@@ -69,11 +69,28 @@ Read SPEC.md, progress_phase1.md and SPEC_COMPUTER_USE.md first. Inspect the rep
     - Final modifier check confirmed `ctrl/shift/alt/meta` all `false` (no stuck keys/buttons); `worker.shutdown()` completed in **`123 ms`**.
 
 ## 4. Electron UI
-- [ ] Create secure main/preload/renderer IPC and plain HTML/CSS/TS interface.
-- [ ] Implement task input, model/monitor selectors, Start/Pause/Resume/Stop, settings, status and activity log.
-- [ ] Implement compact always-on-top overlay with clickable STOP, optional click-through target marker.
-- [ ] Verify overlay does not steal focus, is excluded from screenshot, and cannot be clicked accidentally by agent. Verify main window minimize/restore.
-- [ ] Check visual layout at normal and scaled DPI, resize behavior and keyboard accessibility.
+- [x] Create secure main/preload/renderer IPC and plain HTML/CSS/TS interface.
+  - Implemented `src/electron/ipc-schemas.ts` (strict Zod validation for all IPC messages), `src/electron/preload.cts` (compiled to `dist/electron/preload.cjs` exposing narrow `window.cuApi` via `contextBridge`), and `src/electron/main.ts` (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `webSecurity: true`, blocked external `will-navigate` and `setWindowOpenHandler`, API key kept strictly in main process env).
+  - Added TypeScript build pipeline (`tsconfig.build.json`, `tsconfig.renderer.json`, `scripts/copy-electron-assets.mjs`, `npm run build:electron`, `npm start`) with zero frontend frameworks.
+  - Verified renderer isolation live in Electron `v45.8.2` (`hasRequire: false`, `hasProcess: false`, `hasCuApi: true`, `containsApiKeySecret: false`) and IPC Zod schema rejection in `tests/ipc.test.ts` (2/2 passed).
+- [x] Implement task input, model/monitor selectors, Start/Pause/Resume/Stop, settings, status and activity log.
+  - Implemented `src/electron/renderer/index.html`, `styles.css`, `main-renderer.ts`, `api.d.ts` (default `760x620`, resizable down to `640x520`).
+  - Includes header (app name, API connection badge, live state badge), prominent `Ctrl+Shift+F12` status banner, multiline task input, verified Gemini model & monitor selectors with refresh buttons, Start/Pause/Resume/Stop controls (state-gated), dry-run checkbox enabled by default, confirmation dialog panel (`AWAITING_CONFIRMATION`), collapsible Settings (mesh on/off, cell size 32 px, request interval ≥ 10 s, max steps 30, max runtime 10 min, overlay visibility, minimize-on-run, click-through target marker, Unicode clipboard paste, opt-in screenshot saving), telemetry cards (step, elapsed, latency, tokens, last action/status/error), scrollable activity log, and optional screenshot preview canvas with predicted click/drag marker.
+- [x] Implement compact always-on-top overlay with clickable STOP, optional click-through target marker.
+  - Implemented non-focus-stealing compact overlay (`470x54`, `focusable: false`, `alwaysOnTop: true`, `showInactive()`, drag-handle repositionable while idle via clamped IPC deltas, clickable Pause/Resume and prominent red STOP button) in `src/electron/renderer/overlay.html`, `overlay.css`, `overlay-renderer.ts`.
+  - Implemented separate transparent click-through target marker (`setIgnoreMouseEvents(true)`, `focusable: false`) in `src/electron/renderer/marker.html`, `marker-renderer.ts`; never used for STOP.
+  - Closing overlay during an active run triggers `controller.stop('Overlay closed during run')`.
+- [x] Verify overlay does not steal focus, is excluded from screenshot, and cannot be clicked accidentally by agent. Verify main window minimize/restore.
+  - Verified live in Electron `v45.8.2` on Windows 11 (`verify_electron_ui.cjs`, exit `0`):
+    - Focus preservation: separate focused target window remained focused (`focusedBeforeOverlay: true`, `focusedAfterOverlayShowAndUpdate: true`, `focusedAfterRestore: true`) across overlay show, live state update, and capture restore.
+    - Screenshot exclusion: real `screenshot-desktop` capture over a bright yellow (`#facc15` = `RGB 250,204,21`) background measured `RGB(46, 65, 114)` with overlay visible vs exact `RGB(250, 204, 21)` (delta `264`, zero overlay pixels) after `hide()` + `45 ms` settle while `Ctrl+Shift+F12` remained registered (`hotkeyDuringHide: true`), then restored via `showInactive()`.
+    - Anti-self-click protection: `main.ts` supplies visible overlay & main window bounds in input coordinate space via `getExcludedRects()` into `DesktopActionExecutor` (tested in `tests/desktop.test.ts`).
+    - Main window minimize/restore: `wasMinimized: true`, `wasRestored: true`; live compiled `electron .` boot test ran cleanly for 3.5 s with zero stderr errors.
+- [x] Check visual layout at normal and scaled DPI, resize behavior and keyboard accessibility.
+  - Verified live DOM metrics & visual screenshot inspection across 3 viewport/DPI configs:
+    - `760x620 @ 100%`: `0 px` horizontal overflow, all controls visible with non-zero rects, `26` keyboard-focusable elements.
+    - `760x620 @ 150%` zoom (with Settings expanded): `0 px` horizontal overflow, selectors stack cleanly into 1 column, all controls visible.
+    - `640x520 @ 100%` (minimum resize): `0 px` horizontal overflow, all controls visible and accessible.
 
 ## 5. End-to-end validation
 - [ ] Dry-run a task using real Gemini API and confirm zero OS input.

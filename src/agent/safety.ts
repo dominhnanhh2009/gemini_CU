@@ -203,12 +203,16 @@ export interface SessionLoggerOptions {
 export class SessionLogger {
   private readonly baseDir: string;
   private readonly enabled: boolean;
-  private readonly saveScreenshots: boolean;
+  private saveScreenshots: boolean;
 
   constructor(options?: SessionLoggerOptions) {
     this.baseDir = options?.baseDir ?? path.join(process.cwd(), 'results', 'sessions');
     this.enabled = options?.enabled ?? true;
     this.saveScreenshots = options?.saveScreenshots ?? false;
+  }
+
+  public setSaveScreenshots(enabled: boolean): void {
+    this.saveScreenshots = enabled;
   }
 
   public getSessionLogPath(sessionId: string): string {

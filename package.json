@@ -3,10 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "main": "dist/electron/main.js",
   "scripts": {
     "cli": "tsx src/cli.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "build:electron": "tsc -p tsconfig.build.json && tsc -p tsconfig.renderer.json && node scripts/copy-electron-assets.mjs",
+    "start": "npm run build:electron && electron ."
   },
   "dependencies": {
     "@google/genai": "^3.12.0",

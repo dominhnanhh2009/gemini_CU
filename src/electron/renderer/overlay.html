@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; style-src 'self'; script-src 'self';"
+  />
+  <title>Status Overlay</title>
+  <link rel="stylesheet" href="./overlay.css" />
+</head>
+<body>
+  <div class="strip" role="region" aria-label="Agent status overlay">
+    <div id="dragHandle" class="drag-handle" title="Drag to reposition while idle" aria-hidden="true">⋮⋮</div>
+    <span id="ovState" class="ov-badge ov-idle">IDLE</span>
+    <span id="ovStep" class="ov-step">0/30</span>
+    <span id="ovAction" class="ov-action" title="Latest status">Ready</span>
+    <span id="ovElapsed" class="ov-elapsed">00:00</span>
+    <button id="ovPauseBtn" type="button" class="ov-btn ov-pause" disabled>Pause</button>
+    <button id="ovStopBtn" type="button" class="ov-btn ov-stop">STOP</button>
+  </div>
+  <script type="module" src="./overlay-renderer.js"></script>
+</body>
+</html>

@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self';"
+  />
+  <title>Gemini Computer Use</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand-group">
+        <h1 id="appTitle">Gemini Computer Use</h1>
+        <span id="connectionBadge" class="badge badge-muted" title="Gemini API status">Checking...</span>
+      </div>
+      <div class="header-right">
+        <span id="stateBadge" class="badge badge-idle" role="status" aria-live="polite">IDLE</span>
+      </div>
+    </header>
+
+    <div id="hotkeyBanner" class="hotkey-banner" role="alert">
+      <span>Emergency Stop Shortcut: <kbd id="hotkeyLabel">Ctrl+Shift+F12</kbd></span>
+      <span id="hotkeyStatus" class="hotkey-status">Verifying...</span>
+    </div>
+
+    <main class="main-content">
+      <section class="panel" aria-label="Task configuration">
+        <div class="field">
+          <label for="taskInput">Task Instruction</label>
+          <textarea
+            id="taskInput"
+            rows="3"
+            placeholder="Describe a supervised desktop task (e.g., Open Notepad, type sample text, press Ctrl+A)..."
+          ></textarea>
+        </div>
+
+        <div class="selector-row">
+          <div class="field">
+            <label for="modelSelect">Model</label>
+            <div class="inline-control">
+              <select id="modelSelect" aria-label="Gemini model"></select>
+              <button id="refreshModelsBtn" type="button" class="btn btn-secondary btn-sm" title="Refresh verified models">
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="monitorSelect">Target Monitor</label>
+            <div class="inline-control">
+              <select id="monitorSelect" aria-label="Target monitor"></select>
+              <button id="refreshMonitorsBtn" type="button" class="btn btn-secondary btn-sm" title="Refresh displays">
+                Refresh
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls-bar">
+          <div class="primary-buttons">
+            <button id="startBtn" type="button" class="btn btn-primary">Start</button>
+            <button id="pauseResumeBtn" type="button" class="btn btn-secondary" disabled>Pause</button>
+            <button id="stopBtn" type="button" class="btn btn-danger" disabled>STOP</button>
+          </div>
+          <label class="toggle-inline" for="dryRunToggle">
+            <input id="dryRunToggle" type="checkbox" checked />
+            <span>Dry-run (zero OS input)</span>
+          </label>
+        </div>
+      </section>
+
+      <section id="confirmPanel" class="panel confirm-panel hidden" role="dialog" aria-label="Confirmation required">
+        <div class="confirm-header">
+          <strong id="confirmTitle">Confirmation Required</strong>
+        </div>
+        <p id="confirmMessage" class="confirm-message"></p>
+        <ul id="confirmReasons" class="confirm-reasons"></ul>
+        <div class="confirm-reply-row">
+          <label for="confirmReplyInput" class="sr-only">Optional response</label>
+          <input
+            id="confirmReplyInput"
+            type="text"
+            placeholder="Optional note or answer for the agent..."
+          />
+          <button id="approveBtn" type="button" class="btn btn-primary btn-sm">Approve / Continue</button>
+          <button id="rejectBtn" type="button" class="btn btn-secondary btn-sm">Reject</button>
+        </div>
+      </section>
+
+      <details class="panel settings-details" id="settingsDetails">
+        <summary>Settings (Mesh, Pacing, Limits &amp; Overlay)</summary>
+        <div class="settings-grid">
+          <label class="checkbox-field" for="meshEnabledInput">
+            <input id="meshEnabledInput" type="checkbox" checked />
+            <span>Enable visual mesh overlay</span>
+          </label>
+
+          <label class="number-field" for="meshCellSizeInput">
+            <span>Mesh cell size (px)</span>
+            <input id="meshCellSizeInput" type="number" min="8" max="128" step="8" value="32" />
+          </label>
+
+          <label class="number-field" for="requestIntervalInput">
+            <span>Request interval (sec)</span>
+            <input id="requestIntervalInput" type="number" min="1" max="120" step="1" value="10" />
+          </label>
+
+          <label class="number-field" for="maxStepsInput">
+            <span>Max steps</span>
+            <input id="maxStepsInput" type="number" min="1" max="100" step="1" value="30" />
+          </label>
+
+          <label class="number-field" for="maxRuntimeInput">
+            <span>Max runtime (min)</span>
+            <input id="maxRuntimeInput" type="number" min="1" max="60" step="1" value="10" />
+          </label>
+
+          <label class="checkbox-field" for="overlayVisibleInput">
+            <input id="overlayVisibleInput" type="checkbox" checked />
+            <span>Show floating STOP overlay</span>
+          </label>
+
+          <label class="checkbox-field" for="minimizeMainInput">
+            <input id="minimizeMainInput" type="checkbox" checked />
+            <span>Minimize main window on live run</span>
+          </label>
+
+          <label class="checkbox-field" for="showMarkerInput">
+            <input id="showMarkerInput" type="checkbox" checked />
+            <span>Show brief click-through target marker</span>
+          </label>
+
+          <label class="checkbox-field" for="clipboardPasteInput">
+            <input id="clipboardPasteInput" type="checkbox" checked />
+            <span>Clipboard paste for Unicode/long text</span>
+          </label>
+
+          <label class="checkbox-field" for="saveScreenshotsInput">
+            <input id="saveScreenshotsInput" type="checkbox" />
+            <span>Save session screenshots locally (opt-in)</span>
+          </label>
+        </div>
+      </details>
+
+      <section class="panel status-panel" aria-label="Session telemetry">
+        <div class="metrics-grid">
+          <div class="metric">
+            <span class="metric-label">Step</span>
+            <span id="metricStep" class="metric-value">0 / 30</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Elapsed</span>
+            <span id="metricElapsed" class="metric-value">00:00</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Last Latency</span>
+            <span id="metricLatency" class="metric-value">—</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Tokens (Total)</span>
+            <span id="metricTokens" class="metric-value">0</span>
+          </div>
+        </div>
+        <div class="status-lines">
+          <div class="status-line">
+            <span class="status-key">Last Action:</span>
+            <span id="lastActionText" class="status-val mono">—</span>
+          </div>
+          <div class="status-line">
+            <span class="status-key">Status / Error:</span>
+            <span id="lastErrorText" class="status-val">—</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel log-panel" aria-label="Activity log and preview">
+        <div class="log-header">
+          <h2>Activity Log</h2>
+          <div class="log-actions">
+            <label class="toggle-inline toggle-sm" for="showPreviewToggle">
+              <input id="showPreviewToggle" type="checkbox" />
+              <span>Preview screenshot</span>
+            </label>
+            <button id="clearLogBtn" type="button" class="btn btn-secondary btn-sm">Clear</button>
+          </div>
+        </div>
+        <div class="log-body-split">
+          <div id="activityLog" class="activity-log" role="log" aria-live="polite" tabindex="0"></div>
+          <div id="previewContainer" class="preview-container hidden">
+            <canvas id="previewCanvas" width="320" height="180"></canvas>
+            <div id="previewCaption" class="preview-caption">No screenshot yet</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="./main-renderer.js"></script>
+</body>
+</html>
