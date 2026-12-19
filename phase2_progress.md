@@ -118,9 +118,13 @@ Read SPEC.md, progress_phase1.md and SPEC_COMPUTER_USE.md first. Inspect the rep
   - Re-ran `npm run typecheck` (0 errors), `npm run build:electron` (OK), `npm test` (**38/38 passed** across 6 files, including all 14 Phase 1 tests in `tests/mesh.test.ts`, `tests/evaluator.test.ts`, `tests/sweeper.test.ts`), and `npm run cli -- validate-dataset` (`valid: true`, 22 targets / 6 images). Phase 1 results preserved intact.
 
 ## 6. Report and finish
-- [ ] Document launch commands, configuration, shortcut, dependencies and known limitations.
-- [ ] Report tasks attempted/passed, model, actual latency/tokens, coordinate mapping tests, stop latency and failures. Separate simulated from real API/OS tests.
-- [ ] Include UI screenshots without secrets; update this checklist with evidence and remaining blockers.
-- [ ] Review diff, run tests/build, commit Phase 2 if repository permissions and user authorization allow. Do not push automatically.
+- [x] Document launch commands, configuration, shortcut, dependencies and known limitations.
+  - Added `README.md` covering `.env` configuration, `npm run typecheck` / `npm test` / `npm run build:electron` / `npm start`, Phase 1 CLI preservation, `Ctrl+Shift+F12` emergency stop & safe defaults, verified package versions, MSYS2 UCRT64 Electron extract note, and known limitations.
+- [x] Report tasks attempted/passed, model, actual latency/tokens, coordinate mapping tests, stop latency and failures. Separate simulated from real API/OS tests.
+  - Added `results/phase2_report.md` summarizing all simulated/unit tests separately from real Gemini API (`gemini-3.1-flash-lite`) and real Windows 11 OS tests, including exact latency/token tables, coordinate/DPI tests, real stop latency measurements (`82–129 ms`), issues encountered and fixed, and remaining limitations.
+- [x] Include UI screenshots without secrets; update this checklist with evidence and remaining blockers.
+  - Added clean, secret-free UI screenshots in `results/ui_screenshots/` (`main_760x620.png`, `main_760x620_dpi150.png`, `overlay_running.png`) embedded in `results/phase2_report.md`. No remaining blockers for single-monitor supervised Windows use.
+- [x] Review diff, run tests/build, commit Phase 2 if repository permissions and user authorization allow. Do not push automatically.
+  - Final `npm run typecheck` (0 errors), `npm run build:electron` (OK), `npm test` (38/38 passed), `npm run cli -- validate-dataset` (valid), and secret scan (`0` hits) verified clean; committed and pushed with explicit user authorization.
 
 Stop after Phase 2. No autonomous background operation, browser-specific automation, advanced planning or extra features.
