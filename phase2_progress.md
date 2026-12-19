@@ -1,0 +1,70 @@
+# Phase 2 Progress — Desktop Computer Use
+
+Read SPEC.md, progress_phase1.md and SPEC_COMPUTER_USE.md first. Inspect the repository and preserve Phase 1 results. Mark tasks complete only with evidence. Do not expand scope or invent test results.
+
+## 1. Dependencies and compatibility
+- [x] Verify Phase 1 build/tests and audited normalized 0..1000 path.
+  - Verified `npm run typecheck` (`tsc --noEmit`: 0 errors), `npm test` (`vitest run`: 3 files, 14/14 passed), and `npm run cli -- validate-dataset` (`valid: true`, 22 targets across 6 images).
+  - Verified audited `0..1000` pipeline in `src/vision/mesh.ts` (`normalizedToPixel` rejects non-finite/out-of-range coordinates without clamping; `applyMeshOverlay` preserves original image dimensions) and `src/vision/gemini.ts` (`parseAndValidateModelOutput` baseline path, verbatim audit logging, `results/audit/audit_report.md`).
+- [x] Install Electron and any missing existing dependencies; retain TypeScript, no Playwright or UI framework.
+  - Installed `electron@45.8.2` as a `devDependency` (`package.json` / `package-lock.json`); retained existing `@google/genai@3.12.0`, `sharp@0.35.6`, `zod@4.6.7`, `screenshot-desktop@1.15.8`, `@nut-tree-fork/nut-js@4.2.6`, `typescript@7.1.2`, `tsx@4.23.16`, `vitest@3.2.4`. No Playwright or frontend framework added.
+  - Install note on MSYS2 UCRT64 Node (`C:\msys64\ucrt64\bin\node.exe`, `v26.13.1`, ABI `147`): `@electron-internal/extract-zip@1.0.11` checks `process.config.variables.shlib_suffix === 'dll.a'` and looks for `index.win32-x64-gnu.node`; running `node node_modules/electron/install.js` once with `NAPI_RS_NATIVE_LIBRARY_PATH=node_modules/@electron-internal/extract-zip/index.win32-x64-msvc.node` extracted `electron@45.8.2` cleanly. Afterward `npx electron --version` returns `v45.8.2` with no env override needed.
+  - Re-verified `npm run typecheck` (0 errors) and `npm test` (14/14 passed) after installation.
+- [x] Smoke-test screenshot-desktop and nut-js fork on Windows under Electron/Node; record versions and native ABI issues. Use separate Node input worker if necessary.
+  - **System Node (`v26.13.1`, MSYS2 UCRT64, ABI `147`, x64):**
+    - `screenshot-desktop@1.15.8` + `sharp@0.35.6`: PASS (`listDisplays()` -> `\\.\DISPLAY1`, `1920x1080`, `dpiScale: 1`; PNG capture `1920x1080`, `159,452` bytes).
+    - `@nut-tree-fork/nut-js@4.2.6` (`@nut-tree-fork/libnut-win32@2.7.5`): FAIL (`exit 3228369023` / `0xC06D007F` `ERROR_PROC_NOT_FOUND` delay-load symbol mismatch with MSYS2 UCRT64 `node.exe`).
+  - **Electron (`v45.8.2`, embedded MSVC Node `v24.24.0`, Chromium `156.0.8078.159`, ABI `150`, x64):**
+    - `electron.screen.getAllDisplays()`: PASS (`id: 206806704`, `bounds: 0,0,1920,1080`, `workArea: 0,0,1920,1032`, `scaleFactor: 1`).
+    - `screenshot-desktop@1.15.8` + `sharp@0.35.6`: PASS (`listDisplays()` -> `\\.\DISPLAY1`, `1920x1080`; PNG capture `1920x1080`, `159,886` bytes).
+    - `@nut-tree-fork/nut-js@4.2.6` (`libnut-win32@2.7.5`): PASS both **directly in Electron main process** (`exit 0`, `mouse.getPosition()` -> `{"x":1319,"y":778}`) and **in a separate worker spawned via Electron with `ELECTRON_RUN_AS_NODE=1`** (`exit 0`, `mouse.getPosition()` -> `{"x":1319,"y":778}`).
+    - Verified `@google/genai`, `zod`, `sharp`, `screenshot-desktop`, and `@nut-tree-fork/nut-js` all load cleanly under Electron (`ELECTRON_RUN_AS_NODE=1`).
+  - **Architecture decision for Step 2/3:** Keep `@nut-tree-fork/nut-js` (no replacement needed under Electron) and isolate native OS input execution in a dedicated worker spawned using Electron's own binary (`process.execPath` with `ELECTRON_RUN_AS_NODE=1` or `utilityProcess`) so native calls never block Electron's main event loop or emergency stop handling.
+
+## 2. Desktop primitives
+- [x] Implement capture and selected-monitor coordinate mapping, including DPI and edge coordinates.
+  - Implemented `src/desktop/monitors.ts` (`matchDisplays`, `monitorsFromScreenshotDisplays`, `detectInputCoordinateSpace`, `verifyCaptureGeometry`, `isMonitorGeometryEqual`, `mapNormalizedToMonitor`, `isPointInRect`) and `src/desktop/capture.ts` (`listScreenshotDisplays`, `captureMonitor` with optional Phase 1 in-memory SVG mesh overlay).
+  - Reuses Phase 1 `normalizedToPixel` (`0..1000` integer coordinates, no clamping on out-of-range inputs; valid endpoints `0` and `1000` map cleanly to `[origin, origin + size - 1]`). Accounts for DPI scaling (`100%`, `125%`, `150%`, etc.), negative secondary monitor origins, capture/input coordinate space detection, and fails closed on geometry mismatch or display change.
+- [x] Implement click, double/right click, move, drag, scroll, type and key chords.
+  - Implemented isolated native worker `src/desktop/nut-worker.cjs` (runs under Electron `ELECTRON_RUN_AS_NODE=1` using `@nut-tree-fork/nut-js` with `autoDelayMs = 0`, Win32 `WHEEL_DELTA = 120` per scroll notch, and worker-level held button/key tracking + `releaseAll` on shutdown/exit), client `src/desktop/nut-worker-client.ts`, and serialized cancellable executor `src/desktop/executor.ts` (`src/desktop/index.ts`).
+  - Supports `click`, `double_click`, `right_click`, `move`, interpolated cancellable `drag`, chunked `scroll` (1 unit = 1 wheel notch = 120 Win32 delta; positive `dy` down, negative `dy` up; positive `dx` right, negative `dx` left), `type` (ASCII keyboard typing + configurable `Ctrl+V` clipboard paste for Unicode/long text with plain-text clipboard preservation; limitation disclosed when prior clipboard is empty or non-text), `press` (single chord with modifier ordering), `wait`, `ask_user`, and `done`.
+- [x] Validate actions with Zod; bound durations and text; release held input in finally.
+  - Implemented `src/desktop/actions.ts` with strict Zod discriminated union (`AgentActionSchema`), finite integer `0..1000` coordinates (rejecting floats/NaN/out-of-range without clamping), bounded `drag.durationMs` (`50..2000`), `wait.ms` (`50..10000`), `scroll` (`-20..20`, non-zero), `type.text` (`1..500`, rejecting NUL/ASCII control chars), allowlisted `press.keys` (`1..4`, single chord, explicitly rejecting emergency shortcut `Ctrl+Shift+F12`).
+  - Verified in unit tests (`tests/desktop.test.ts`, 13/13 passed): dry-run produces zero OS calls; excluded UI rects & changed display geometry fail closed; mid-drag abort releases left mouse button in `finally`; mid-chord abort releases held modifiers in reverse order in `finally`; Unicode paste restores prior plain-text clipboard and discloses empty/non-text clipboard limitation; concurrent `execute()` calls are rejected.
+- [x] Test Unicode, Ctrl+A/Ctrl+S or safe equivalent, drag and scroll in a disposable test window. No destructive actions.
+  - Verified live on Windows 11 (`1920x1080 @ 100%`, `inputSpace: physical`) against a disposable Electron test window (`10/10` live assertions passed, exit `0`, zero destructive actions):
+    - Capture: clean `1920x1080` PNG (`185 KB`) and mesh `cellSize=32` (`60x34`, `252 KB`).
+    - Pointer: `move`, `click` (4 recorded), `double_click` (1 recorded), `right_click` (1 recorded, context menu prevented).
+    - Keyboard & chords: ASCII `type` -> `"Hello ASCII 123"`; `Ctrl+A` selected `[0, 15]`; `Ctrl+S` received and prevented cleanly.
+    - Unicode & clipboard: `type` -> `"Xin chào tiếng Việt — 2026!"` matched verbatim via clipboard paste; sentinel prior plain-text clipboard restored intact.
+    - Drag & scroll: `drag` moved handle from `x=16` to `x=365` across `16` substeps and released left button cleanly; `scroll` (`dy=5` then `dy=-2`) moved `scrollTop` `0 -> 231 -> 36 px`.
+    - Cleanup: final modifier check confirmed `ctrl/shift/alt/meta` all `false` (no stuck keys/buttons).
+  - Note: DPI scaling (`150%`) and negative multi-monitor origins were verified in unit tests (`tests/desktop.test.ts`); this machine currently has a single `1920x1080 @ 100%` display attached.
+
+## 3. Agent and safety
+- [ ] Reuse Gemini client and optional mesh; one action per request, bounded history.
+- [ ] Implement state machine, dry-run, confirmation, request pacing, timeout and session limits.
+- [ ] Implement cancellation/session ID, late-response rejection, serialized input and cleanup.
+- [ ] Register global Ctrl+Shift+F12; disable Start if registration fails.
+- [ ] Test stop during API wait, delayed response, pause, drag/type and shutdown. Measure actual stop latency and verify no subsequent input or stuck keys.
+
+## 4. Electron UI
+- [ ] Create secure main/preload/renderer IPC and plain HTML/CSS/TS interface.
+- [ ] Implement task input, model/monitor selectors, Start/Pause/Resume/Stop, settings, status and activity log.
+- [ ] Implement compact always-on-top overlay with clickable STOP, optional click-through target marker.
+- [ ] Verify overlay does not steal focus, is excluded from screenshot, and cannot be clicked accidentally by agent. Verify main window minimize/restore.
+- [ ] Check visual layout at normal and scaled DPI, resize behavior and keyboard accessibility.
+
+## 5. End-to-end validation
+- [ ] Dry-run a task using real Gemini API and confirm zero OS input.
+- [ ] With user authorization, run a short supervised task in a disposable app (e.g. open test editor, type sample text, select text using Ctrl+A). Do not send messages, delete files or modify sensitive data.
+- [ ] Test overlay STOP and global shortcut separately; simulate API timeout/429 and invalid JSON.
+- [ ] Re-run Phase 1 regression tests; do not repeat full sweeper unless needed to diagnose regression.
+
+## 6. Report and finish
+- [ ] Document launch commands, configuration, shortcut, dependencies and known limitations.
+- [ ] Report tasks attempted/passed, model, actual latency/tokens, coordinate mapping tests, stop latency and failures. Separate simulated from real API/OS tests.
+- [ ] Include UI screenshots without secrets; update this checklist with evidence and remaining blockers.
+- [ ] Review diff, run tests/build, commit Phase 2 if repository permissions and user authorization allow. Do not push automatically.
+
+Stop after Phase 2. No autonomous background operation, browser-specific automation, advanced planning or extra features.
