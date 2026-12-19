@@ -93,10 +93,29 @@ Read SPEC.md, progress_phase1.md and SPEC_COMPUTER_USE.md first. Inspect the rep
     - `640x520 @ 100%` (minimum resize): `0 px` horizontal overflow, all controls visible and accessible.
 
 ## 5. End-to-end validation
-- [ ] Dry-run a task using real Gemini API and confirm zero OS input.
-- [ ] With user authorization, run a short supervised task in a disposable app (e.g. open test editor, type sample text, select text using Ctrl+A). Do not send messages, delete files or modify sensitive data.
-- [ ] Test overlay STOP and global shortcut separately; simulate API timeout/429 and invalid JSON.
-- [ ] Re-run Phase 1 regression tests; do not repeat full sweeper unless needed to diagnose regression.
+- [x] Dry-run a task using real Gemini API and confirm zero OS input.
+  - Real API test (`gemini-3.1-flash-lite`, `meshEnabled: true`, `meshCellSize: 32`, `dryRun: true`, session `667a6682-df82-43dc-95d7-41a000f6419f`):
+    - Predicted `click(500, 500)` inside the centered disposable `Sandbox Editor`, latency **`1,997 ms`**, tokens `1,869` prompt / `48` candidates / **`1,917` total**.
+    - Verified **`osInputCalls = 0`**, `editorClicksAfterDry = 0`, `editorValueAfterDry = ""`; logged to `results/sessions/667a6682-df82-43dc-95d7-41a000f6419f.jsonl` (`0` secret hits).
+- [x] With user authorization, run a short supervised task in a disposable app (e.g. open test editor, type sample text, select text using Ctrl+A). Do not send messages, delete files or modify sensitive data.
+  - Real API + real OS supervised test (`gemini-3.1-flash-lite`, `meshEnabled: true`, `meshCellSize: 32`, `requestIntervalMs: 10000`, `dryRun: false`, session `cf087930-222b-4fe0-ad5a-db3544b1c520`) in disposable `Sandbox Editor` (non-destructive):
+    - Completed cleanly with `finalState = DONE` in **4 steps** (`36,064 ms` elapsed including 10 s pacing), `0` errors, total tokens `7,767` prompt / `192` candidates / **`7,959` total**:
+      1. `click(703, 457)` (`2,378 ms`) -> focused editor box
+      2. `type("Hello Phase 2!")` (`3,287 ms`) -> typed exact string
+      3. `press(Ctrl+A)` (`2,476 ms`) -> selected all `[0..14]`, status pill updated to `(ALL SELECTED)`
+      4. `done(...)` (`2,329 ms`)
+    - Verified DOM state: `value === "Hello Phase 2!"`, `selectionStart = 0`, `selectionEnd = 14`, `ctrlA = true`, `lastModifiers` all `false`. Logged to `results/sessions/cf087930-222b-4fe0-ad5a-db3544b1c520.jsonl` (`0` secret hits).
+- [x] Test overlay STOP and global shortcut separately; simulate API timeout/429 and invalid JSON.
+  - **Real Overlay STOP button test (Electron `overlay.html` -> `preload.cjs` -> IPC `cu:stop` -> `AgentController.stop` during live 1500 ms OS drag):**
+    - `finalState = STOPPED`, `stopReason = "Stopped from overlay STOP button"`, measured **`stopLatencyMs = 106 ms`**, `dragReleased = true`, `dragDown = false`, `dragMoves` froze at `9` (`9` after 200 ms -> `0` subsequent moves).
+  - **Real Global Shortcut `Ctrl+Shift+F12` test (real OS key chord via separate sender triggering Electron `globalShortcut` during live 40-char OS type):**
+    - `finalState = STOPPED`, `stopReason = "Global emergency shortcut (Ctrl+Shift+F12)"`, measured **`stopLatencyMs = 82 ms`**, text stopped at `"ABCDEFGHIJKLM"` (`"ABCDEFGHIJKLM"` after 200 ms -> `0` subsequent chars), `noStuckModifiers = true`.
+  - **Simulated API failure modes (`AgentController` + real `parseAgentModelText`):**
+    - Step 1 simulated timeout (`30000 ms`) -> logged, `0` OS input.
+    - Step 2 simulated HTTP `429` -> logged, triggered real exponential backoff (`backoff429GapMs = 256 ms` with `120 ms` base), `0` OS input.
+    - Step 3 simulated truncated JSON (`"{truncated_json"`) -> rejected as `invalid_response`, hit `maxConsecutiveErrors = 3`, transitioned cleanly to `ERROR` with `0` OS input.
+- [x] Re-run Phase 1 regression tests; do not repeat full sweeper unless needed to diagnose regression.
+  - Re-ran `npm run typecheck` (0 errors), `npm run build:electron` (OK), `npm test` (**38/38 passed** across 6 files, including all 14 Phase 1 tests in `tests/mesh.test.ts`, `tests/evaluator.test.ts`, `tests/sweeper.test.ts`), and `npm run cli -- validate-dataset` (`valid: true`, 22 targets / 6 images). Phase 1 results preserved intact.
 
 ## 6. Report and finish
 - [ ] Document launch commands, configuration, shortcut, dependencies and known limitations.
