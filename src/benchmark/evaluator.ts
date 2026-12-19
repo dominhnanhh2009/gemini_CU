@@ -1,5 +1,10 @@
 import type { BBox, DatasetSplit, TargetCategory } from './dataset.js';
-import type { LocalizationErrorType, LocalizationMode, TokenUsage } from '../vision/gemini.js';
+import type {
+  LocalizationErrorType,
+  LocalizationMode,
+  RequestAuditInfo,
+  TokenUsage
+} from '../vision/gemini.js';
 import type { MeshConfig, PixelPoint } from '../vision/mesh.js';
 
 export interface BenchmarkRunRecord {
@@ -28,6 +33,8 @@ export interface BenchmarkRunRecord {
   centerErrorPx: number | null;
   latencyMs: number;
   usage: TokenUsage | null;
+  requestAudit?: RequestAuditInfo;
+  rawApiResponse?: Record<string, unknown> | null;
 }
 
 export interface CategoryBreakdown {

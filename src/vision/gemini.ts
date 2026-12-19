@@ -31,6 +31,15 @@ export interface LocateRequest {
   timeoutMs?: number;
 }
 
+export interface RequestAuditInfo {
+  model: string;
+  mode: LocalizationMode;
+  prompt: string;
+  temperature: number;
+  responseMimeType: string;
+  responseSchema: Record<string, unknown>;
+}
+
 export interface LocateResponse {
   ok: boolean;
   mode: LocalizationMode;
@@ -46,6 +55,10 @@ export interface LocateResponse {
   /** The exact PNG buffer sent to Gemini (useful for debug visualization). */
   sentImageBuffer: Buffer;
   grid?: GridDimensions;
+  /** Exact prompt, schema, and inference config sent to Gemini for auditability. */
+  requestAudit: RequestAuditInfo;
+  /** Raw API response metadata and candidates returned by Gemini SDK. */
+  rawApiResponse: Record<string, unknown> | null;
 }
 
 const BaselinePredictionSchema = z.object({
@@ -231,6 +244,15 @@ export class GeminiLocator {
             required: ['col', 'row']
           };
 
+    const requestAudit: RequestAuditInfo = {
+      model: this.model,
+      mode: req.mode,
+      prompt,
+      temperature: 0,
+      responseMimeType: 'application/json',
+      responseSchema
+    };
+
     const timeoutMs = req.timeoutMs ?? 30000;
     const start = performance.now();
 
@@ -253,8 +275,8 @@ export class GeminiLocator {
             }
           ],
           config: {
-            temperature: 0,
-            responseMimeType: 'application/json',
+            temperature: requestAudit.temperature,
+            responseMimeType: requestAudit.responseMimeType,
             responseSchema
           }
         }),
@@ -264,6 +286,12 @@ export class GeminiLocator {
 
       const latencyMs = Math.round(performance.now() - start);
       const rawText = (response.text ?? '').trim();
+      const rawApiResponse: Record<string, unknown> = {
+        responseId: response.responseId ?? null,
+        modelVersion: response.modelVersion ?? null,
+        candidates: response.candidates ?? null,
+        usageMetadata: response.usageMetadata ?? null
+      };
       const usageMeta = response.usageMetadata;
       const usage: TokenUsage | null = usageMeta
         ? {
@@ -295,7 +323,9 @@ export class GeminiLocator {
           latencyMs,
           usage,
           sentImageBuffer,
-          grid
+          grid,
+          requestAudit,
+          rawApiResponse
         };
       }
 
@@ -312,7 +342,9 @@ export class GeminiLocator {
         latencyMs,
         usage,
         sentImageBuffer,
-        grid
+        grid,
+        requestAudit,
+        rawApiResponse
       };
     } catch (err) {
       const latencyMs = Math.round(performance.now() - start);
@@ -329,7 +361,9 @@ export class GeminiLocator {
         latencyMs,
         usage: null,
         sentImageBuffer,
-        grid
+        grid,
+        requestAudit,
+        rawApiResponse: null
       };
     }
   }

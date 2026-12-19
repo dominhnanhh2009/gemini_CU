@@ -317,7 +317,9 @@ export async function runSweep(options: SweepOptions): Promise<SweepSummary> {
           hit,
           centerErrorPx: errPx,
           latencyMs: resp.latencyMs,
-          usage: resp.usage
+          usage: resp.usage,
+          requestAudit: resp.requestAudit,
+          rawApiResponse: resp.rawApiResponse
         };
 
         await appendJsonlRecord(options.jsonlPath, record);

@@ -56,7 +56,16 @@ describe('dataset and sweeper integration', () => {
           pixel: { x: 640, y: 360 },
           latencyMs: 120,
           usage: { promptTokens: 100, candidatesTokens: 10, totalTokens: 110 },
-          sentImageBuffer: req.imageBuffer
+          sentImageBuffer: req.imageBuffer,
+          requestAudit: {
+            model: 'mock-model',
+            mode: req.mode,
+            prompt: 'mock',
+            temperature: 0,
+            responseMimeType: 'application/json',
+            responseSchema: {}
+          },
+          rawApiResponse: { mock: true }
         };
       }
     };
@@ -127,7 +136,16 @@ describe('dataset and sweeper integration', () => {
           pixel: null,
           latencyMs: 50,
           usage: null,
-          sentImageBuffer: req.imageBuffer
+          sentImageBuffer: req.imageBuffer,
+          requestAudit: {
+            model: 'mock-model',
+            mode: req.mode,
+            prompt: 'mock',
+            temperature: 0,
+            responseMimeType: 'application/json',
+            responseSchema: {}
+          },
+          rawApiResponse: null
         };
       }
     };

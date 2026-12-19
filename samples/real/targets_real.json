@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "description": "Real Windows 11 desktop & app screenshots (1920x1080) provided by user for Phase 1 audit.",
+  "targets": [
+    {
+      "id": "r01_restart_update_btn",
+      "image": "Screenshot 2026-12-19 191559.png",
+      "category": "large_button",
+      "instruction": "Click the blue \"Restart to Update\" pill button in the top-right title bar.",
+      "bbox": [1584, 13, 1720, 37]
+    },
+    {
+      "id": "r02_thumbs_up_icon",
+      "image": "Screenshot 2026-12-19 191559.png",
+      "category": "adjacent_target",
+      "instruction": "Click the small thumbs-up icon located between the curved reply arrow icon and the thumbs-down icon, just to the left of \"3h ago\".",
+      "bbox": [800, 855, 818, 872]
+    },
+    {
+      "id": "r03_explorer_trash_icon",
+      "image": "Screenshot 2026-12-19 191656.png",
+      "category": "small_icon",
+      "instruction": "Click the trash can (Delete) icon in the top File Explorer command bar, just to the left of the \"Sort\" button.",
+      "bbox": [350, 92, 376, 118]
+    },
+    {
+      "id": "r04_rotate_left_btn",
+      "image": "Screenshot 2026-12-19 191656.png",
+      "category": "adjacent_target",
+      "instruction": "Click the \"Rotate left\" button in the File Explorer command bar (just to the left of \"Rotate right\").",
+      "bbox": [746, 90, 836, 120]
+    },
+    {
+      "id": "r05_rename_icon",
+      "image": "Screenshot 2026-12-19 191709.png",
+      "category": "small_icon",
+      "instruction": "Click the Rename icon (letter A with a vertical cursor bar inside brackets) in the top File Explorer command bar.",
+      "bbox": [254, 92, 280, 118]
+    },
+    {
+      "id": "r06_refresh_icon",
+      "image": "Screenshot 2026-12-19 191709.png",
+      "category": "small_icon",
+      "instruction": "Click the circular Refresh arrow icon just to the left of the File Explorer address bar.",
+      "bbox": [160, 44, 184, 68]
+    },
+    {
+      "id": "r07_x64dbg_icon",
+      "image": "Screenshot 2026-12-19 191719.png",
+      "category": "small_icon",
+      "instruction": "Click the \"x64dbg\" desktop shortcut icon (black bug with red 64) near the center of the desktop.",
+      "bbox": [1000, 404, 1052, 456]
+    },
+    {
+      "id": "r08_toast_close_x",
+      "image": "Screenshot 2026-12-19 191719.png",
+      "category": "small_icon",
+      "instruction": "Click the \"X\" close button in the top-right corner of the \"Snipping Tool\" notification popup at the bottom-right of the screen.",
+      "bbox": [1867, 873, 1891, 897]
+    }
+  ]
+}
