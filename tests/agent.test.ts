@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AgentController,
   assessActionSafety,
+  buildAgentSystemPrompt,
   EMERGENCY_SHORTCUT_ACCELERATOR,
   EmergencyHotkeyManager,
   parseAgentModelText,
@@ -677,5 +678,11 @@ describe('AgentController lifecycle, pacing, confirmation, and STOP guarantees',
     // Shutdown on idle/error state succeeds cleanly
     const shutRes = await controller.shutdown('Test shutdown');
     expect(shutRes.stopped).toBe(true);
+  });
+
+  it('instructs the model to describe the intended step in status rather than generic outcome words', () => {
+    const prompt = buildAgentSystemPrompt();
+    expect(prompt).toContain('STATUS FIELD:');
+    expect(prompt).toContain('NEVER write generic outcome words like "success"');
   });
 });

@@ -139,12 +139,13 @@ function isActiveState(state: AgentSnapshotView['state']): boolean {
   return state === 'RUNNING' || state === 'PAUSED' || state === 'AWAITING_CONFIRMATION' || state === 'STOPPING';
 }
 
-function updateStateBadge(state: AgentSnapshotView['state']): void {
-  stateBadge.textContent = state;
+function updateStateBadge(state: AgentSnapshotView['state'], dryRun: boolean): void {
+  const isDryRunRunning = state === 'RUNNING' && dryRun;
+  stateBadge.textContent = isDryRunRunning ? 'RUNNING (DRY-RUN)' : state;
   stateBadge.className = 'badge';
   switch (state) {
     case 'RUNNING':
-      stateBadge.classList.add('badge-running');
+      stateBadge.classList.add(isDryRunRunning ? 'badge-dryrun' : 'badge-running');
       break;
     case 'PAUSED':
     case 'AWAITING_CONFIRMATION':
@@ -175,7 +176,7 @@ function updateHotkeyBanner(registered: boolean, error?: string): void {
 
 function renderSnapshot(snap: AgentSnapshotView): void {
   currentSnapshot = snap;
-  updateStateBadge(snap.state);
+  updateStateBadge(snap.state, snap.dryRun);
   updateHotkeyBanner(snap.hotkeyRegistered);
 
   const active = isActiveState(snap.state);
@@ -207,7 +208,11 @@ function renderSnapshot(snap: AgentSnapshotView): void {
   metricElapsed.textContent = formatDuration(snap.elapsedMs);
   metricLatency.textContent = snap.lastLatencyMs !== null ? `${snap.lastLatencyMs} ms` : '—';
   metricTokens.textContent = `${snap.totalTokens.totalTokens.toLocaleString()}`;
-  lastActionText.textContent = snap.lastActionSummary ?? '—';
+  lastActionText.textContent = snap.lastActionSummary
+    ? snap.dryRun
+      ? `${snap.lastActionSummary} [DRY-RUN]`
+      : snap.lastActionSummary
+    : '—';
 
   if (snap.lastError) {
     lastErrorText.textContent = snap.lastError;
@@ -219,8 +224,13 @@ function renderSnapshot(snap: AgentSnapshotView): void {
         : snap.stopReason;
     lastErrorText.style.color = '#fde68a';
   } else if (snap.lastStatusText) {
-    lastErrorText.textContent = snap.lastStatusText;
-    lastErrorText.style.color = '#e2e8f0';
+    lastErrorText.textContent = snap.dryRun
+      ? `[DRY-RUN — zero OS input] ${snap.lastStatusText}`
+      : snap.lastStatusText;
+    lastErrorText.style.color = snap.dryRun ? '#ddd6fe' : '#e2e8f0';
+  } else if (snap.state === 'RUNNING' && snap.dryRun) {
+    lastErrorText.textContent = 'DRY-RUN active (zero OS input — uncheck Dry-run for live control)';
+    lastErrorText.style.color = '#ddd6fe';
   } else {
     lastErrorText.textContent = '—';
     lastErrorText.style.color = '#94a3b8';

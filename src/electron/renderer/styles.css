@@ -118,6 +118,12 @@ body {
   color: #bfdbfe;
 }
 
+.badge-dryrun {
+  background: rgba(124, 58, 237, 0.28);
+  border-color: #a78bfa;
+  color: #ddd6fe;
+}
+
 .badge-paused {
   background: rgba(217, 119, 6, 0.28);
   border-color: #fbbf24;

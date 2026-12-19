@@ -58,6 +58,11 @@ body {
   color: #ffffff;
 }
 
+.ov-dryrun {
+  background: #7c3aed;
+  color: #ffffff;
+}
+
 .ov-paused {
   background: #b45309;
   color: #ffffff;

@@ -27,9 +27,16 @@ function render(snap: AgentSnapshotView): void {
   snapshot = snap;
   const idle = isIdle(snap.state);
 
-  ovState.textContent = snap.state === 'AWAITING_CONFIRMATION' ? 'CONFIRM' : snap.state;
+  const isDryRunRunning = snap.state === 'RUNNING' && snap.dryRun;
+  ovState.textContent =
+    snap.state === 'AWAITING_CONFIRMATION'
+      ? 'CONFIRM'
+      : isDryRunRunning
+        ? 'DRY-RUN'
+        : snap.state;
   ovState.className = 'ov-badge';
-  if (snap.state === 'RUNNING') ovState.classList.add('ov-running');
+  if (isDryRunRunning) ovState.classList.add('ov-dryrun');
+  else if (snap.state === 'RUNNING') ovState.classList.add('ov-running');
   else if (snap.state === 'PAUSED' || snap.state === 'AWAITING_CONFIRMATION') ovState.classList.add('ov-paused');
   else if (snap.state === 'STOPPING' || snap.state === 'STOPPED' || snap.state === 'ERROR') ovState.classList.add('ov-stopped');
   else if (snap.state === 'DONE') ovState.classList.add('ov-done');
@@ -38,13 +45,14 @@ function render(snap: AgentSnapshotView): void {
   ovStep.textContent = `${snap.step}/${snap.maxSteps}`;
   ovElapsed.textContent = formatElapsed(snap.elapsedMs);
 
-  const shortText =
+  const baseText =
     snap.lastActionSummary ??
     snap.lastStatusText ??
     snap.stopReason ??
     (snap.hotkeyRegistered ? 'Ready (Ctrl+Shift+F12)' : 'Hotkey failed');
+  const shortText = snap.dryRun && !idle ? `[DRY-RUN] ${baseText}` : baseText;
   ovAction.textContent = shortText;
-  ovAction.title = shortText;
+  ovAction.title = snap.dryRun && !idle ? `[DRY-RUN — zero OS input] ${baseText}` : baseText;
 
   dragHandle.classList.toggle('locked', !idle);
 
