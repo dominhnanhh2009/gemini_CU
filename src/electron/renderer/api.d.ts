@@ -111,6 +111,7 @@ export interface InitPayloadView {
     minimizeMainOnRun: boolean;
     showTargetMarker: boolean;
     allowClipboardPaste: boolean;
+    confirmationLevel: 'strict' | 'balanced' | 'off';
     saveScreenshots: boolean;
   };
 }

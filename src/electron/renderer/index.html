@@ -116,6 +116,15 @@
             </select>
           </label>
 
+          <label class="number-field" for="confirmationLevelInput">
+            <span>Confirmation level</span>
+            <select id="confirmationLevelInput" aria-label="Sensitive action confirmation level">
+              <option value="strict">Strict (All sensitive keywords)</option>
+              <option value="balanced" selected>Balanced (Dangerous &amp; secrets)</option>
+              <option value="off">Off (Supervised — ask_user only)</option>
+            </select>
+          </label>
+
           <label class="number-field" for="requestIntervalInput">
             <span>Request interval (sec)</span>
             <input id="requestIntervalInput" type="number" min="1" max="120" step="1" value="10" />

@@ -3,6 +3,9 @@ import path from 'node:path';
 import type { AgentAction, AllowedKeyName } from '../desktop/actions.js';
 import type { TokenUsage } from '../vision/gemini.js';
 
+export const CONFIRMATION_LEVELS = ['strict', 'balanced', 'off'] as const;
+export type ConfirmationLevel = (typeof CONFIRMATION_LEVELS)[number];
+
 export interface SafetyAssessment {
   requiresConfirmation: boolean;
   reasons: string[];
@@ -11,6 +14,9 @@ export interface SafetyAssessment {
 
 const SENSITIVE_VERB_PATTERN =
   /\b(delete|remove|erase|trash|rm\s+-rf|uninstall|format|wipe|send|submit|post|publish|email|message|purchase|buy|pay|checkout|order|transfer|wire|bank|password|passcode|credential|secret|token|api[_\s-]?key|otp|2fa|login|sign\s*in|admin|administrator|permission|privilege|grant|revoke|shutdown|restart|reboot|factory\s*reset)\b/i;
+
+const DESTRUCTIVE_VERB_PATTERN =
+  /\b(delete|remove|erase|trash|rm\s+-rf|uninstall|format|wipe)\b/i;
 
 const SECRET_TEXT_PATTERNS: RegExp[] = [
   /AIza[0-9A-Za-z\-_]{20,}/g,
@@ -26,47 +32,23 @@ function normalizeChordSet(keys: readonly AllowedKeyName[]): Set<string> {
 
 /**
  * Evaluates whether an action is sensitive or potentially irreversible and should pause
- * for explicit user confirmation. Combines deterministic checks with any model hint
- * (never relies on model classification alone).
+ * for explicit user confirmation, respecting the selected `confirmationLevel`:
+ * - `'strict'`: flags model hints, dangerous chords (including Ctrl+Enter), secrets, and any sensitive context verb.
+ * - `'balanced'`: flags model hints, destructive/system chords (Alt+F4, Shift+Delete, Win+R, destructive Delete), and secrets/credentials.
+ * - `'off'`: bypasses automatic confirmation prompts (still detects secrets for log redaction).
  */
 export function assessActionSafety(
   action: AgentAction,
   contextText?: string,
   modelRequiresConfirmation?: boolean,
-  modelConfirmationReason?: string
+  modelConfirmationReason?: string,
+  level: ConfirmationLevel = 'strict'
 ): SafetyAssessment {
   const reasons: string[] = [];
   let containsPotentialSecret = false;
-
-  if (modelRequiresConfirmation) {
-    reasons.push(
-      modelConfirmationReason?.trim()
-        ? `Model flagged sensitive action: ${modelConfirmationReason.trim()}`
-        : 'Model flagged action as sensitive or irreversible.'
-    );
-  }
-
   const ctx = (contextText ?? '').trim();
 
-  if (action.type === 'press') {
-    const set = normalizeChordSet(action.keys);
-    if (set.has('Alt') && set.has('F4')) {
-      reasons.push('Key chord Alt+F4 closes the active application window.');
-    }
-    if (set.has('Shift') && set.has('Delete')) {
-      reasons.push('Key chord Shift+Delete permanently deletes items without Recycle Bin.');
-    }
-    if (set.has('Ctrl') && set.has('Enter')) {
-      reasons.push('Key chord Ctrl+Enter commonly sends messages or submits forms.');
-    }
-    if (set.has('Meta') && set.has('R')) {
-      reasons.push('Key chord Win+R opens the OS Run command dialog.');
-    }
-    if (set.has('Delete') && SENSITIVE_VERB_PATTERN.test(ctx)) {
-      reasons.push('Delete key with sensitive context.');
-    }
-  }
-
+  // Always detect potential secrets regardless of confirmationLevel so logs stay redacted
   if (action.type === 'type') {
     for (const pat of SECRET_TEXT_PATTERNS) {
       pat.lastIndex = 0;
@@ -82,7 +64,43 @@ export function assessActionSafety(
     }
   }
 
+  if (level === 'off') {
+    return {
+      requiresConfirmation: false,
+      reasons: [],
+      containsPotentialSecret
+    };
+  }
+
+  if (modelRequiresConfirmation) {
+    reasons.push(
+      modelConfirmationReason?.trim()
+        ? `Model flagged sensitive action: ${modelConfirmationReason.trim()}`
+        : 'Model flagged action as sensitive or irreversible.'
+    );
+  }
+
+  if (action.type === 'press') {
+    const set = normalizeChordSet(action.keys);
+    if (set.has('Alt') && set.has('F4')) {
+      reasons.push('Key chord Alt+F4 closes the active application window.');
+    }
+    if (set.has('Shift') && set.has('Delete')) {
+      reasons.push('Key chord Shift+Delete permanently deletes items without Recycle Bin.');
+    }
+    if (level === 'strict' && set.has('Ctrl') && set.has('Enter')) {
+      reasons.push('Key chord Ctrl+Enter commonly sends messages or submits forms.');
+    }
+    if (set.has('Meta') && set.has('R')) {
+      reasons.push('Key chord Win+R opens the OS Run command dialog.');
+    }
+    if (set.has('Delete') && (level === 'strict' ? SENSITIVE_VERB_PATTERN : DESTRUCTIVE_VERB_PATTERN).test(ctx)) {
+      reasons.push('Delete key with sensitive context.');
+    }
+  }
+
   if (
+    level === 'strict' &&
     (action.type === 'click' ||
       action.type === 'double_click' ||
       action.type === 'right_click' ||

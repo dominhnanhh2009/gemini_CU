@@ -22,7 +22,8 @@ import {
   formatActionSummary,
   redactActionForLog,
   redactSecretsInString,
-  SessionLogger
+  SessionLogger,
+  type ConfirmationLevel
 } from './safety.js';
 
 export type AgentState =
@@ -62,6 +63,8 @@ export interface AgentSessionConfig {
   backoff429BaseMs: number;
   /** Allow clipboard paste fallback for Unicode/long text (default true). */
   allowClipboardPaste: boolean;
+  /** Sensitivity threshold for sensitive-action confirmation prompts ('strict' | 'balanced' | 'off'). */
+  confirmationLevel: ConfirmationLevel;
 }
 
 export const DEFAULT_AGENT_SETTINGS: Omit<AgentSessionConfig, 'task' | 'monitor' | 'inputSpace'> = {
@@ -77,7 +80,8 @@ export const DEFAULT_AGENT_SETTINGS: Omit<AgentSessionConfig, 'task' | 'monitor'
   historyLimit: 10,
   maxConsecutiveErrors: 3,
   backoff429BaseMs: 15_000,
-  allowClipboardPaste: true
+  allowClipboardPaste: true,
+  confirmationLevel: 'balanced'
 };
 
 export interface PendingConfirmation {
@@ -341,7 +345,7 @@ export class AgentController {
     this.transitionState('RUNNING');
     this.emitActivity(
       'info',
-      `Session started (${config.dryRun ? 'DRY-RUN' : 'LIVE'}, model=${this.deps.modelClient.model}, monitor=${config.monitor.name}${config.maxImageLongEdge > 0 ? `, maxEdge=${config.maxImageLongEdge}px` : ''}).`
+      `Session started (${config.dryRun ? 'DRY-RUN' : 'LIVE'}, model=${this.deps.modelClient.model}, monitor=${config.monitor.name}, confirm=${config.confirmationLevel}${config.maxImageLongEdge > 0 ? `, maxEdge=${config.maxImageLongEdge}px` : ''}).`
     );
     this.logEvent(sessionId, 'session_start', {
       statusText: `Started (${config.dryRun ? 'dry-run' : 'live'})`
@@ -792,7 +796,8 @@ export class AgentController {
             action,
             modelRes.status,
             modelRes.requiresConfirmation,
-            modelRes.confirmationReason
+            modelRes.confirmationReason,
+            config.confirmationLevel
           );
           const summary = formatActionSummary(action, safety.containsPotentialSecret);
           this.lastActionSummary = summary;

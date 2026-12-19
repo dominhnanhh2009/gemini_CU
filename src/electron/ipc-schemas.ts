@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ActivityEvent, AgentSnapshot, StepPreviewEvent } from '../agent/controller.js';
+import type { ConfirmationLevel } from '../agent/safety.js';
 import type { MonitorInfo, Point2D } from '../desktop/monitors.js';
 
 export const IPC_CHANNELS = {
@@ -45,6 +46,7 @@ export const StartSessionPayloadSchema = z
     minimizeMainOnRun: z.boolean().default(true),
     showTargetMarker: z.boolean().default(true),
     allowClipboardPaste: z.boolean().default(true),
+    confirmationLevel: z.enum(['strict', 'balanced', 'off']).default('balanced'),
     saveScreenshots: z.boolean().default(false)
   })
   .strict();
@@ -121,6 +123,7 @@ export interface InitPayload {
     minimizeMainOnRun: boolean;
     showTargetMarker: boolean;
     allowClipboardPaste: boolean;
+    confirmationLevel: ConfirmationLevel;
     saveScreenshots: boolean;
   };
 }

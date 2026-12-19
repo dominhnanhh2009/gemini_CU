@@ -66,9 +66,10 @@ If your system `node.exe` is an MSYS2 UCRT64 build (`shlib_suffix === 'dll.a'`):
   - `Dry-run` is available right beside **Start** (off by default for live supervised runs; enable it anytime for zero-OS-input preview).
   - Visual mesh overlay enabled (`cellSize = 32 px`), strictly normalized integer `0..1000` coordinates (never `col`/`row`).
   - Optional aspect-ratio screenshot downscaling (`Original`, `1600 px`, `1280 px`, `1024 px`, `768 px`, `640 px` max long edge) in **Settings** to reduce image token usage while keeping full-resolution coordinate mapping intact.
+  - Configurable **Confirmation level** in **Settings**: `Balanced` (default — prompts on dangerous chords, secrets/credentials, and model-flagged irreversible actions), `Strict` (prompts on any sensitive context keyword), or `Off` (supervised mode — pauses only on explicit `ask_user`).
+  - Main window automatically minimizes on live runs (and re-minimizes after confirmation to restore target window focus) and restores on completion, stop, error, or confirmation (`AWAITING_CONFIRMATION`).
   - Minimum request pacing interval: `10 seconds` between consecutive request starts.
   - Limits: `maxSteps = 30`, `maxRuntime = 10 minutes`, `requestTimeout = 30 seconds`.
-  - Main window minimizes automatically on live runs and restores on completion, stop, error, or confirmation (`AWAITING_CONFIRMATION`).
   - Local session audit logs are written to `results/sessions/<sessionId>.jsonl` with automatic secret redaction (screenshot saving is opt-in, disabled by default).
 
 ---

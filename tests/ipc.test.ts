@@ -21,6 +21,7 @@ describe('Electron IPC Zod payload validation', () => {
       expect(parsed.data.meshEnabled).toBe(true);
       expect(parsed.data.meshCellSize).toBe(32);
       expect(parsed.data.maxImageLongEdge).toBe(0);
+      expect(parsed.data.confirmationLevel).toBe('balanced');
       expect(parsed.data.requestIntervalMs).toBe(10_000);
       expect(parsed.data.maxSteps).toBe(30);
       expect(parsed.data.maxRuntimeMs).toBe(600_000);
@@ -31,11 +32,13 @@ describe('Electron IPC Zod payload validation', () => {
       task: 'Open Notepad',
       model: 'gemini-3.1-flash-lite',
       monitorId: '\\\\.\\DISPLAY1',
-      maxImageLongEdge: 1280
+      maxImageLongEdge: 1280,
+      confirmationLevel: 'off'
     });
     expect(downscaled.success).toBe(true);
     if (downscaled.success) {
       expect(downscaled.data.maxImageLongEdge).toBe(1280);
+      expect(downscaled.data.confirmationLevel).toBe('off');
     }
   });
 
@@ -93,6 +96,15 @@ describe('Electron IPC Zod payload validation', () => {
         model: 'gemini-3.1-flash-lite',
         monitorId: '\\\\.\\DISPLAY1',
         maxImageLongEdge: -100
+      }).success
+    ).toBe(false);
+
+    expect(
+      StartSessionPayloadSchema.safeParse({
+        task: 'Test',
+        model: 'gemini-3.1-flash-lite',
+        monitorId: '\\\\.\\DISPLAY1',
+        confirmationLevel: 'invalid'
       }).success
     ).toBe(false);
 

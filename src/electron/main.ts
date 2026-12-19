@@ -108,6 +108,7 @@ let mainJustMinimized = false;
 let overlayHiddenForCapture = false;
 let markerHideTimer: NodeJS.Timeout | null = null;
 let isQuitting = false;
+let confirmInFlight = false;
 let lastPreviewStep = 0;
 let sessionLogger: SessionLogger | null = null;
 let initialDiscoveryPromise: Promise<void> = Promise.resolve();
@@ -513,6 +514,7 @@ function setupIpcHandlers(): void {
         minimizeMainOnRun,
         showTargetMarker,
         allowClipboardPaste: DEFAULT_AGENT_SETTINGS.allowClipboardPaste,
+        confirmationLevel: DEFAULT_AGENT_SETTINGS.confirmationLevel,
         saveScreenshots: false
       }
     };
@@ -665,7 +667,8 @@ function setupIpcHandlers(): void {
       requestIntervalMs: cfg.requestIntervalMs,
       maxSteps: cfg.maxSteps,
       maxRuntimeMs: cfg.maxRuntimeMs,
-      allowClipboardPaste: cfg.allowClipboardPaste
+      allowClipboardPaste: cfg.allowClipboardPaste,
+      confirmationLevel: cfg.confirmationLevel
     });
 
     if (!res.ok) {
@@ -701,13 +704,40 @@ function setupIpcHandlers(): void {
     return { ok: true, stopLatencyMs: res.stopLatencyMs };
   });
 
-  ipcMain.handle(IPC_CHANNELS.confirm, (_event, rawPayload: unknown): IpcActionResult => {
+  ipcMain.handle(IPC_CHANNELS.confirm, async (_event, rawPayload: unknown): Promise<IpcActionResult> => {
     const parsed = ConfirmationResponsePayloadSchema.safeParse(rawPayload);
     if (!parsed.success) {
       return { ok: false, error: 'Invalid confirmation payload.' };
     }
-    const ok = controller?.respondToConfirmation(parsed.data.approved, parsed.data.userMessage) ?? false;
-    return ok ? { ok: true } : { ok: false, error: 'No pending confirmation.' };
+    if (!controller || controller.getState() !== 'AWAITING_CONFIRMATION') {
+      return { ok: false, error: 'No pending confirmation.' };
+    }
+    if (confirmInFlight) {
+      return { ok: false, error: 'Confirmation is already being processed.' };
+    }
+
+    confirmInFlight = true;
+    try {
+      // Re-minimize main window BEFORE executing the approved action (or capturing the next step)
+      // so Windows returns foreground focus to the target app and mainWin never obstructs it.
+      if (
+        !controller.getSnapshot().dryRun &&
+        minimizeMainOnRun &&
+        mainWin &&
+        !mainWin.isDestroyed() &&
+        !mainWin.isMinimized()
+      ) {
+        wasMainMinimizedByAgent = true;
+        mainJustMinimized = true;
+        mainWin.minimize();
+        await new Promise((r) => setTimeout(r, 220));
+      }
+
+      const ok = controller.respondToConfirmation(parsed.data.approved, parsed.data.userMessage);
+      return ok ? { ok: true } : { ok: false, error: 'No pending confirmation.' };
+    } finally {
+      confirmInFlight = false;
+    }
   });
 }
 

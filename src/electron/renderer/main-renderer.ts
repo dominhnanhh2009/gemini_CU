@@ -40,6 +40,7 @@ const rejectBtn = el<HTMLButtonElement>('rejectBtn');
 const meshEnabledInput = el<HTMLInputElement>('meshEnabledInput');
 const meshCellSizeInput = el<HTMLInputElement>('meshCellSizeInput');
 const imageMaxLongEdgeInput = el<HTMLSelectElement>('imageMaxLongEdgeInput');
+const confirmationLevelInput = el<HTMLSelectElement>('confirmationLevelInput');
 const requestIntervalInput = el<HTMLInputElement>('requestIntervalInput');
 const maxStepsInput = el<HTMLInputElement>('maxStepsInput');
 const maxRuntimeInput = el<HTMLInputElement>('maxRuntimeInput');
@@ -258,6 +259,8 @@ function renderSnapshot(snap: AgentSnapshotView): void {
   // Confirmation UI
   if (snap.state === 'AWAITING_CONFIRMATION' && snap.pendingConfirmation) {
     const c = snap.pendingConfirmation;
+    approveBtn.disabled = false;
+    rejectBtn.disabled = false;
     confirmPanel.classList.remove('hidden');
     confirmTitle.textContent =
       c.kind === 'ask_user' ? 'Agent Requests Input' : 'Sensitive Action Confirmation';
@@ -339,6 +342,7 @@ async function init(): Promise<void> {
   meshEnabledInput.checked = data.defaults.meshEnabled;
   meshCellSizeInput.value = String(data.defaults.meshCellSize);
   imageMaxLongEdgeInput.value = String(data.defaults.maxImageLongEdge);
+  confirmationLevelInput.value = data.defaults.confirmationLevel;
   requestIntervalInput.value = String(Math.round(data.defaults.requestIntervalMs / 1000));
   maxStepsInput.value = String(data.defaults.maxSteps);
   maxRuntimeInput.value = String(Math.round(data.defaults.maxRuntimeMs / 60_000));
@@ -378,6 +382,7 @@ startBtn.addEventListener('click', async () => {
     minimizeMainOnRun: minimizeMainInput.checked,
     showTargetMarker: showMarkerInput.checked,
     allowClipboardPaste: clipboardPasteInput.checked,
+    confirmationLevel: confirmationLevelInput.value,
     saveScreenshots: saveScreenshotsInput.checked
   };
 
@@ -407,11 +412,29 @@ stopBtn.addEventListener('click', async () => {
 });
 
 approveBtn.addEventListener('click', async () => {
-  await window.cuApi.confirm(true, confirmReplyInput.value.trim() || undefined);
+  approveBtn.disabled = true;
+  rejectBtn.disabled = true;
+  try {
+    await window.cuApi.confirm(true, confirmReplyInput.value.trim() || undefined);
+  } finally {
+    if (currentSnapshot?.state === 'AWAITING_CONFIRMATION') {
+      approveBtn.disabled = false;
+      rejectBtn.disabled = false;
+    }
+  }
 });
 
 rejectBtn.addEventListener('click', async () => {
-  await window.cuApi.confirm(false, confirmReplyInput.value.trim() || undefined);
+  approveBtn.disabled = true;
+  rejectBtn.disabled = true;
+  try {
+    await window.cuApi.confirm(false, confirmReplyInput.value.trim() || undefined);
+  } finally {
+    if (currentSnapshot?.state === 'AWAITING_CONFIRMATION') {
+      approveBtn.disabled = false;
+      rejectBtn.disabled = false;
+    }
+  }
 });
 
 overlayVisibleInput.addEventListener('change', async () => {

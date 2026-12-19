@@ -199,6 +199,54 @@ describe('Safety assessment, redaction, and Gemini response parsing', () => {
     const redacted = redactActionForLog({ type: 'type', text: 'AIzaSyDummySecretKey123456789012345' });
     expect(String(redacted.text)).toContain('[REDACTED');
     expect(redactSecretsInString('Error with AIzaSyDummySecretKey123456789012345 failed')).not.toContain('AIza');
+
+    // Confirmation levels: strict vs balanced vs off
+    expect(
+      assessActionSafety(
+        { type: 'type', text: 'hello' },
+        'Type the message into ChatGPT',
+        false,
+        undefined,
+        'strict'
+      ).requiresConfirmation
+    ).toBe(true);
+    expect(
+      assessActionSafety(
+        { type: 'type', text: 'hello' },
+        'Type the message into ChatGPT',
+        false,
+        undefined,
+        'balanced'
+      ).requiresConfirmation
+    ).toBe(false);
+    // Balanced still guards secrets, destructive chords, and model-flagged irreversible actions
+    expect(
+      assessActionSafety(
+        { type: 'type', text: 'AIzaSyDummySecretKey123456789012345' },
+        'Enter API key',
+        false,
+        undefined,
+        'balanced'
+      ).requiresConfirmation
+    ).toBe(true);
+    expect(
+      assessActionSafety({ type: 'press', keys: ['Shift', 'Delete'] }, 'Delete', false, undefined, 'balanced')
+        .requiresConfirmation
+    ).toBe(true);
+    expect(
+      assessActionSafety({ type: 'click', x: 100, y: 100 }, 'Confirm', true, 'Irreversible', 'balanced')
+        .requiresConfirmation
+    ).toBe(true);
+    // Off bypasses confirmation prompts while preserving secret detection for log redaction
+    const offSecret = assessActionSafety(
+      { type: 'type', text: 'AIzaSyDummySecretKey123456789012345' },
+      'Enter key',
+      true,
+      'Secret entry',
+      'off'
+    );
+    expect(offSecret.requiresConfirmation).toBe(false);
+    expect(offSecret.containsPotentialSecret).toBe(true);
   });
 });
 
@@ -685,6 +733,11 @@ describe('AgentController lifecycle, pacing, confirmation, and STOP guarantees',
     const prompt = buildAgentSystemPrompt();
     expect(prompt).toContain('STATUS FIELD:');
     expect(prompt).toContain('NEVER write generic outcome words like "success"');
+    expect(prompt).toContain('DESKTOP INTERACTION BEST PRACTICES:');
+    expect(prompt).toContain('Window hygiene:');
+    expect(prompt).toContain('Text input focus:');
+    expect(prompt).toContain('Scrolling to read full content:');
+    expect(prompt).toContain('Drag & drop:');
     expect(prompt).toContain('RECOVERY RULES:');
 
     const excludedHintPrompt = buildAgentUserPrompt({
