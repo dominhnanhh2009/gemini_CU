@@ -47,12 +47,21 @@ npm install -D typescript tsx @types/node vitest
 
 ## 4. Chạy sweeper và báo cáo
 
-- [ ] Chạy baseline không mesh trên toàn bộ tập tuning.
-- [ ] Sweep kích thước ô: 16, 24, 32, 48, 64 px. Điểm xuất phát đề xuất: nét 1 px, opacity 100%, màu đỏ, đường chính mỗi 5 ô và nhãn đường chính. Đây chỉ là cấu hình thử, không phải kết luận tối ưu.
-- [ ] Chọn 1–2 mật độ tốt nhất, thử từng nhóm nhỏ về opacity, độ dày, màu, nhãn hoặc nét đứt nếu quota cho phép. Không chạy Cartesian product toàn bộ.
-- [ ] Kiểm tra cấu hình tốt nhất và baseline trên mục tiêu/screenshot giữ riêng chưa dùng để tuning; lặp lại nếu đủ quota.
-- [ ] Mặc định chạy tuần tự, giới hạn tối đa 6 request/phút hoặc thấp hơn theo quota. Budget ban đầu 150 request, có thể cấu hình; dừng và báo cáo khi hết budget/quota. Không tự bật billing.
-- [ ] Xuất `results/` gồm JSONL, CSV, ảnh debug (bbox xanh, điểm dự đoán đỏ) và `report.md`.
+- [x] Chạy baseline không mesh trên toàn bộ tập tuning (`14/14 = 100.0%` hit rate E2E, sai số tâm trung bình `1.72 px` / trung vị `1.41 px`, `0` invalid, `0` API error, latency trung bình `1489 ms`, `1224` token/req).
+- [x] Sweep kích thước ô: 16, 24, 32, 48, 64 px (nét 1 px, opacity 100%, màu đỏ, đường chính mỗi 5 ô, nhãn đường chính, `70` request):
+  - `mesh_c64`: `3/14 (21.4%)` E2E, sai số TB `79.9 px`, `0` invalid, `0` API error.
+  - `mesh_c32`: `3/14 (21.4%)` E2E (`3/11 = 27.3%` valid), sai số TB `226.7 px`, `2` invalid, `1` API timeout.
+  - `mesh_c24`: `2/14 (14.3%)` E2E (`2/11 = 18.2%` valid), sai số TB `58.8 px`, `3` invalid, `0` API error.
+  - `mesh_c16`: `2/14 (14.3%)` E2E (`2/12 = 16.7%` valid), sai số TB `114.0 px`, `2` invalid, `0` API error.
+  - `mesh_c48`: `1/14 (7.1%)` E2E (`1/13 = 7.7%` valid), sai số TB `59.6 px`, `0` invalid, `1` API timeout.
+- [x] Chọn mật độ ổn định nhất (`mesh_c64`) và thử 2 biến thể có mục tiêu (`28` request, không Cartesian product):
+  - `mesh_c64_labels_all` (`labels=all`): `3/14 (21.4%)` E2E (`3/12 = 25.0%` valid), giảm sai số TB xuống `49.9 px` nhưng không tăng hit rate (`1` invalid, `1` API timeout).
+  - `mesh_c64_op50` (`opacity=0.5`): `3/14 (21.4%)` E2E (`3/13 = 23.1%` valid), sai số TB `104.5 px` (`0` invalid, `1` API timeout).
+- [x] Kiểm tra cấu hình tốt nhất (`mesh_c64`) và `baseline` trên tập `validation` giữ riêng (2 ảnh, 8 mục tiêu × 2 lần lặp = `32` request):
+  - `baseline`: `16/16 (100.0%)` E2E, sai số TB `1.54 px` / trung vị `1.41 px`, `0` invalid, `0` API error (ổn định 100% giữa 2 lần lặp).
+  - `mesh_c64`: `2/16 (12.5%)` E2E, sai số TB `70.32 px` / trung vị `70.40 px`, `0` invalid, `0` API error (giảm `-87.5 pp` so với baseline).
+- [x] Chạy tuần tự, giới hạn `6 req/phút`, tổng `144/150` request (trong budget, không tự bật billing, không gặp lỗi quota 429).
+- [x] Xuất `results/` gồm `runs.jsonl`, `summary.csv`, `predictions.csv`, ảnh debug `results/debug/` (bbox xanh, điểm dự đoán đỏ) và `results/report.md`.
 
 Báo cáo phải ghi model, cấu hình, số request, hit rate, sai số pixel, latency, token usage, lỗi và cấu hình đề xuất. So sánh trực tiếp với baseline; nếu mesh không cải thiện thì nói rõ. Phân biệt kết quả tuning với validation và nêu giới hạn của tập mẫu nhỏ.
 
