@@ -104,6 +104,7 @@ export interface InitPayloadView {
     meshEnabled: boolean;
     meshCellSize: number;
     maxImageLongEdge: number;
+    historyImageCount: number;
     requestIntervalMs: number;
     maxSteps: number;
     maxRuntimeMs: number;

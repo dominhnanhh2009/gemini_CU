@@ -95,13 +95,18 @@
         <summary>Settings (Mesh, Pacing, Limits &amp; Overlay)</summary>
         <div class="settings-grid">
           <label class="checkbox-field" for="meshEnabledInput">
-            <input id="meshEnabledInput" type="checkbox" checked />
-            <span>Enable visual mesh overlay</span>
+            <input id="meshEnabledInput" type="checkbox" />
+            <span>Enable 0–1000 visual ruler grid</span>
           </label>
 
           <label class="number-field" for="meshCellSizeInput">
-            <span>Mesh cell size (px)</span>
-            <input id="meshCellSizeInput" type="number" min="8" max="128" step="8" value="32" />
+            <span>Ruler grid step (0–1000)</span>
+            <select id="meshCellSizeInput" aria-label="Normalized 0-1000 visual ruler step">
+              <option value="12.5">12.5 / 1000 (Fine)</option>
+              <option value="25" selected>25 / 1000 (Recommended)</option>
+              <option value="50">50 / 1000 (Coarse)</option>
+              <option value="100">100 / 1000 (Major only)</option>
+            </select>
           </label>
 
           <label class="number-field" for="imageMaxLongEdgeInput">
@@ -113,6 +118,18 @@
               <option value="1024">1024 px (Low Token)</option>
               <option value="768">768 px (Ultra-Low Token)</option>
               <option value="640">640 px (Minimal)</option>
+            </select>
+          </label>
+
+          <label class="number-field" for="historyImageCountInput">
+            <span>Previous step screenshots</span>
+            <select id="historyImageCountInput" aria-label="Previous step screenshots included in prompt">
+              <option value="0">0 (Current only)</option>
+              <option value="1">1 previous step</option>
+              <option value="2">2 previous steps</option>
+              <option value="3" selected>3 previous steps (Balanced)</option>
+              <option value="4">4 previous steps</option>
+              <option value="5">5 previous steps</option>
             </select>
           </label>
 

@@ -4,17 +4,43 @@ import { z } from 'zod';
 export const MeshLabelModeSchema = z.enum(['major', 'all', 'none']);
 export type MeshLabelMode = z.infer<typeof MeshLabelModeSchema>;
 
+export const MeshScaleSchema = z.enum(['pixel', '0-1000']);
+export type MeshScale = z.infer<typeof MeshScaleSchema>;
+
 export const MeshConfigSchema = z.object({
-  cellSize: z.number().int().positive(),
+  scale: MeshScaleSchema.default('pixel'),
+  cellSize: z.number().positive(),
   strokeWidth: z.number().positive().default(1),
   opacity: z.number().gt(0).lte(1).default(1),
+  majorOpacity: z.number().gt(0).lte(1).optional(),
   color: z.string().min(1).default('#ff0000'),
   majorEvery: z.number().int().nonnegative().default(5),
+  majorStep: z.number().nonnegative().optional(),
   majorStrokeWidth: z.number().positive().optional(),
   labels: MeshLabelModeSchema.default('major'),
   dashed: z.boolean().default(false),
   dashArray: z.string().min(1).optional()
 });
+
+export const DEFAULT_NORMALIZED_MESH_STEP = 25;
+export const DEFAULT_NORMALIZED_MESH_MAJOR_STEP = 100;
+
+/**
+ * Default normalized 0-1000 visual ruler preset (`norm_step25_0_1000`):
+ * minor lines every 25/1000 (opacity 0.45), major lines & labels every 100/1000 (opacity 0.85).
+ */
+export const DEFAULT_NORMALIZED_MESH_CONFIG: MeshConfigInput = {
+  scale: '0-1000',
+  cellSize: DEFAULT_NORMALIZED_MESH_STEP,
+  majorStep: DEFAULT_NORMALIZED_MESH_MAJOR_STEP,
+  strokeWidth: 1,
+  majorStrokeWidth: 1.5,
+  opacity: 0.45,
+  majorOpacity: 0.85,
+  color: '#ff0000',
+  labels: 'major',
+  dashed: false
+};
 
 export type MeshConfigInput = z.input<typeof MeshConfigSchema>;
 export type MeshConfig = z.output<typeof MeshConfigSchema>;
@@ -145,8 +171,107 @@ function escapeXml(value: string): string {
     .replaceAll("'", '&apos;');
 }
 
+function isMultipleOf(value: number, step: number): boolean {
+  if (step <= 0) return false;
+  const scaledVal = Math.round(value * 1000);
+  const scaledStep = Math.round(step * 1000);
+  if (scaledStep <= 0) return false;
+  return scaledVal % scaledStep === 0;
+}
+
+function buildNormalizedMeshSvg(width: number, height: number, cfg: MeshConfig): string {
+  const minorStep = cfg.cellSize;
+  const majorStep = cfg.majorStep ?? DEFAULT_NORMALIZED_MESH_MAJOR_STEP;
+  const minorStroke = cfg.strokeWidth;
+  const majorStroke = cfg.majorStrokeWidth ?? Math.max(minorStroke + 0.5, minorStroke * 1.5);
+  const minorOpacity = cfg.opacity;
+  const majorOpacity = cfg.majorOpacity ?? Math.min(1, Math.max(minorOpacity, 0.85));
+  const dashAttr = cfg.dashed ? ` stroke-dasharray="${escapeXml(cfg.dashArray ?? '4,3')}"` : '';
+  const color = escapeXml(cfg.color);
+
+  const minorLines: string[] = [];
+  const majorLines: string[] = [];
+
+  for (let i = 0; ; i++) {
+    const v = Number((i * minorStep).toFixed(6));
+    if (v >= 1000) break;
+    const x = (v / 1000) * width;
+    const y = (v / 1000) * height;
+    const isMajor = isMultipleOf(v, majorStep);
+    const vLine = `<line x1="${x.toFixed(2)}" y1="0" x2="${x.toFixed(2)}" y2="${height}"/>`;
+    const hLine = `<line x1="0" y1="${y.toFixed(2)}" x2="${width}" y2="${y.toFixed(2)}"/>`;
+    if (isMajor) {
+      majorLines.push(vLine, hLine);
+    } else {
+      minorLines.push(vLine, hLine);
+    }
+  }
+
+  const labelElements: string[] = [];
+  if (cfg.labels !== 'none') {
+    const labelStep = cfg.labels === 'all' ? minorStep : majorStep > 0 ? majorStep : minorStep;
+    const fontSize = Math.min(13, Math.max(9, Math.round(Math.min(width, height) * 0.011)));
+    const labelOpacity = Math.min(1, Math.max(0.85, majorOpacity));
+
+    for (let i = 0; ; i++) {
+      const v = Number((i * labelStep).toFixed(6));
+      if (v >= 1000) break;
+      const x = (v / 1000) * width;
+      const tx = Math.min(width - 24, x + 2);
+      const ty = Math.min(height - 2, fontSize + 1);
+      labelElements.push(
+        `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="start">${v}</text>`
+      );
+    }
+
+    for (let i = 1; ; i++) {
+      const v = Number((i * labelStep).toFixed(6));
+      if (v >= 1000) break;
+      const y = (v / 1000) * height;
+      const ty = Math.min(height - 2, y + fontSize);
+      labelElements.push(
+        `<text x="2" y="${ty.toFixed(1)}" text-anchor="start">${v}</text>`
+      );
+    }
+
+    return [
+      `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">`,
+      `  <g stroke="${color}" stroke-width="${minorStroke}" stroke-opacity="${minorOpacity}"${dashAttr} fill="none">`,
+      ...minorLines.map((l) => `    ${l}`),
+      `  </g>`,
+      `  <g stroke="${color}" stroke-width="${majorStroke}" stroke-opacity="${majorOpacity}" fill="none">`,
+      ...majorLines.map((l) => `    ${l}`),
+      `  </g>`,
+      `  <g font-family="Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="bold" fill="${color}" fill-opacity="${labelOpacity}" stroke="#ffffff" stroke-opacity="${labelOpacity}" stroke-width="2.5" paint-order="stroke">`,
+      ...labelElements.map((t) => `    ${t}`),
+      `  </g>`,
+      `</svg>`
+    ].join('\n');
+  }
+
+  return [
+    `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">`,
+    `  <g stroke="${color}" stroke-width="${minorStroke}" stroke-opacity="${minorOpacity}"${dashAttr} fill="none">`,
+    ...minorLines.map((l) => `    ${l}`),
+    `  </g>`,
+    `  <g stroke="${color}" stroke-width="${majorStroke}" stroke-opacity="${majorOpacity}" fill="none">`,
+    ...majorLines.map((l) => `    ${l}`),
+    `  </g>`,
+    `</svg>`
+  ].join('\n');
+}
+
 export function buildMeshSvg(width: number, height: number, configInput: MeshConfigInput): string {
   const cfg = parseMeshConfig(configInput);
+  if (cfg.scale === '0-1000') {
+    if (!Number.isInteger(width) || width <= 0) {
+      throw new Error(`Invalid image width: ${width}`);
+    }
+    if (!Number.isInteger(height) || height <= 0) {
+      throw new Error(`Invalid image height: ${height}`);
+    }
+    return buildNormalizedMeshSvg(width, height, cfg);
+  }
   const { cols, rows, cellSize } = getGridDimensions(width, height, cfg.cellSize);
 
   const majorEvery = cfg.majorEvery;
@@ -247,7 +372,16 @@ export async function applyMeshOverlay(
     throw new Error('Could not read image dimensions for mesh overlay');
   }
   const cfg = parseMeshConfig(configInput);
-  const grid = getGridDimensions(meta.width, meta.height, cfg.cellSize);
+  const grid: GridDimensions =
+    cfg.scale === '0-1000'
+      ? {
+          width: meta.width,
+          height: meta.height,
+          cellSize: cfg.cellSize,
+          cols: Math.ceil(1000 / cfg.cellSize),
+          rows: Math.ceil(1000 / cfg.cellSize)
+        }
+      : getGridDimensions(meta.width, meta.height, cfg.cellSize);
   const svg = buildMeshSvg(meta.width, meta.height, cfg);
 
   const buffer = await sharp(imageBuffer)

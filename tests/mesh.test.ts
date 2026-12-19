@@ -4,6 +4,7 @@ import {
   applyMeshOverlay,
   buildMeshSvg,
   cellToCenterPixel,
+  DEFAULT_NORMALIZED_MESH_CONFIG,
   getGridDimensions,
   normalizedToPixel
 } from '../src/vision/mesh.js';
@@ -109,5 +110,37 @@ describe('mesh coordinate conversion', () => {
 
     const svgNoLabels = buildMeshSvg(320, 180, { cellSize: 32, labels: 'none' });
     expect(svgNoLabels).not.toContain('<text');
+  });
+
+  it('renders normalized 0-1000 visual ruler (25/1000 minor, 100/1000 major & labels) accurately', async () => {
+    const svg = buildMeshSvg(1920, 1080, DEFAULT_NORMALIZED_MESH_CONFIG);
+    // Minor lines (25/1000 -> x=48, y=27 on 1920x1080) with opacity 0.45
+    expect(svg).toContain('stroke-opacity="0.45"');
+    expect(svg).toContain('x1="48.00" y1="0" x2="48.00" y2="1080"');
+    expect(svg).toContain('x1="0" y1="27.00" x2="1920" y2="27.00"');
+    // Major lines (100/1000 -> x=192, y=108) with opacity 0.85
+    expect(svg).toContain('stroke-opacity="0.85"');
+    expect(svg).toContain('x1="192.00" y1="0" x2="192.00" y2="1080"');
+    expect(svg).toContain('x1="0" y1="108.00" x2="1920" y2="108.00"');
+    // Major labels 0..900
+    expect(svg).toContain('>0</text>');
+    expect(svg).toContain('>100</text>');
+    expect(svg).toContain('>500</text>');
+    expect(svg).toContain('>900</text>');
+    expect(svg).not.toContain('>25</text>');
+
+    const base = await sharp({
+      create: { width: 320, height: 180, channels: 4, background: { r: 30, g: 30, b: 30, alpha: 1 } }
+    })
+      .png()
+      .toBuffer();
+
+    const { buffer, grid } = await applyMeshOverlay(base, DEFAULT_NORMALIZED_MESH_CONFIG);
+    const meta = await sharp(buffer).metadata();
+    expect(meta.width).toBe(320);
+    expect(meta.height).toBe(180);
+    expect(grid.cols).toBe(40);
+    expect(grid.rows).toBe(40);
+    expect(grid.cellSize).toBe(25);
   });
 });

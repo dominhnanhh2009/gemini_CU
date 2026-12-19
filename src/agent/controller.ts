@@ -14,9 +14,13 @@ import {
   type MonitorInfo,
   type Rect
 } from '../desktop/monitors.js';
-import type { MeshConfigInput } from '../vision/mesh.js';
+import {
+  DEFAULT_NORMALIZED_MESH_CONFIG,
+  DEFAULT_NORMALIZED_MESH_STEP,
+  type MeshConfigInput
+} from '../vision/mesh.js';
 import type { TokenUsage } from '../vision/gemini.js';
-import type { AgentHistoryEntry, AgentModelClient } from './gemini-agent.js';
+import type { AgentHistoryEntry, AgentModelClient, PreviousStepImage } from './gemini-agent.js';
 import {
   assessActionSafety,
   formatActionSummary,
@@ -57,6 +61,8 @@ export interface AgentSessionConfig {
   uiSettleMs: number;
   /** Maximum recent action entries kept in prompt history (default 10). */
   historyLimit: number;
+  /** Number of previous step screenshots attached in each prompt for visual context (0..5, default 2). */
+  historyImageCount: number;
   /** Stop session after this many consecutive API/validation failures (default 3). */
   maxConsecutiveErrors: number;
   /** Base backoff in ms when HTTP 429 rate-limit is encountered (default 15,000 ms). */
@@ -69,8 +75,8 @@ export interface AgentSessionConfig {
 
 export const DEFAULT_AGENT_SETTINGS: Omit<AgentSessionConfig, 'task' | 'monitor' | 'inputSpace'> = {
   dryRun: false,
-  meshEnabled: true,
-  meshCellSize: 32,
+  meshEnabled: false,
+  meshCellSize: DEFAULT_NORMALIZED_MESH_STEP,
   maxImageLongEdge: 0,
   requestIntervalMs: 10_000,
   maxSteps: 30,
@@ -78,6 +84,7 @@ export const DEFAULT_AGENT_SETTINGS: Omit<AgentSessionConfig, 'task' | 'monitor'
   requestTimeoutMs: 30_000,
   uiSettleMs: 350,
   historyLimit: 10,
+  historyImageCount: 3,
   maxConsecutiveErrors: 3,
   backoff429BaseMs: 15_000,
   allowClipboardPaste: true,
@@ -233,6 +240,7 @@ export class AgentController {
   private stopReason: string | null = null;
   private lastStopLatencyMs: number | null = null;
   private history: AgentHistoryEntry[] = [];
+  private recentFrames: PreviousStepImage[] = [];
   private consecutiveErrors = 0;
 
   constructor(deps: AgentControllerDeps) {
@@ -310,6 +318,10 @@ export class AgentController {
       ...DEFAULT_AGENT_SETTINGS,
       ...partialConfig,
       task: trimmedTask,
+      meshCellSize:
+        partialConfig.meshCellSize && partialConfig.meshCellSize > 0
+          ? Math.max(5, Math.min(250, partialConfig.meshCellSize))
+          : DEFAULT_AGENT_SETTINGS.meshCellSize,
       maxImageLongEdge:
         partialConfig.maxImageLongEdge && partialConfig.maxImageLongEdge > 0
           ? Math.max(320, Math.min(4096, Math.round(partialConfig.maxImageLongEdge)))
@@ -317,7 +329,11 @@ export class AgentController {
       requestIntervalMs: Math.max(0, partialConfig.requestIntervalMs ?? DEFAULT_AGENT_SETTINGS.requestIntervalMs),
       maxSteps: Math.max(1, Math.min(200, partialConfig.maxSteps ?? DEFAULT_AGENT_SETTINGS.maxSteps)),
       maxRuntimeMs: Math.max(1000, partialConfig.maxRuntimeMs ?? DEFAULT_AGENT_SETTINGS.maxRuntimeMs),
-      historyLimit: Math.max(1, Math.min(50, partialConfig.historyLimit ?? DEFAULT_AGENT_SETTINGS.historyLimit))
+      historyLimit: Math.max(1, Math.min(50, partialConfig.historyLimit ?? DEFAULT_AGENT_SETTINGS.historyLimit)),
+      historyImageCount: Math.max(
+        0,
+        Math.min(5, Math.round(partialConfig.historyImageCount ?? DEFAULT_AGENT_SETTINGS.historyImageCount))
+      )
     };
 
     const sessionId = crypto.randomUUID();
@@ -339,13 +355,14 @@ export class AgentController {
     this.stopReason = null;
     this.lastStopLatencyMs = null;
     this.history = [];
+    this.recentFrames = [];
     this.consecutiveErrors = 0;
     this.pendingConfirmation = null;
 
     this.transitionState('RUNNING');
     this.emitActivity(
       'info',
-      `Session started (${config.dryRun ? 'DRY-RUN' : 'LIVE'}, model=${this.deps.modelClient.model}, monitor=${config.monitor.name}, confirm=${config.confirmationLevel}${config.maxImageLongEdge > 0 ? `, maxEdge=${config.maxImageLongEdge}px` : ''}).`
+      `Session started (${config.dryRun ? 'DRY-RUN' : 'LIVE'}, model=${this.deps.modelClient.model}, monitor=${config.monitor.name}, confirm=${config.confirmationLevel}${config.maxImageLongEdge > 0 ? `, maxEdge=${config.maxImageLongEdge}px` : ''}${config.historyImageCount > 0 ? `, prevImages=${config.historyImageCount}` : ''}).`
     );
     this.logEvent(sessionId, 'session_start', {
       statusText: `Started (${config.dryRun ? 'dry-run' : 'live'})`
@@ -487,6 +504,7 @@ export class AgentController {
             });
           }
         }
+        this.recentFrames = [];
         this.stopInFlight = null;
         this.emitStateChange();
       }
@@ -585,6 +603,17 @@ export class AgentController {
     }
   }
 
+  private pushRecentFrame(entry: PreviousStepImage, limit: number): void {
+    if (limit <= 0) {
+      this.recentFrames = [];
+      return;
+    }
+    this.recentFrames.push(entry);
+    if (this.recentFrames.length > limit) {
+      this.recentFrames.splice(0, this.recentFrames.length - limit);
+    }
+  }
+
   private createLinkedStepAbort(sessionSignal: AbortSignal): {
     controller: AbortController;
     cleanup: () => void;
@@ -675,7 +704,10 @@ export class AgentController {
           // Capture fresh screenshot (hide overlay/control window during capture and ALWAYS restore in finally)
           let frame: CapturedMonitorFrame;
           const meshConfig: MeshConfigInput | undefined = config.meshEnabled
-            ? { cellSize: config.meshCellSize }
+            ? {
+                ...DEFAULT_NORMALIZED_MESH_CONFIG,
+                cellSize: config.meshCellSize
+              }
             : undefined;
 
           await this.deps.beforeCapture?.();
@@ -711,6 +743,7 @@ export class AgentController {
               imageBuffer: frame.sentBuffer,
               imageWidth: frame.sentWidth ?? frame.width,
               imageHeight: frame.sentHeight ?? frame.height,
+              previousImages: [...this.recentFrames],
               meshEnabled: config.meshEnabled,
               meshCellSize: config.meshEnabled ? config.meshCellSize : undefined,
               step: nextStepNum,
@@ -831,18 +864,31 @@ export class AgentController {
             if (decision.cancelled || !this.isStepCurrent(sessionId, myGen, sessionSignal, stepSignal)) {
               continue;
             }
+            const userReplyDetail = decision.userMessage
+              ? redactSecretsInString(decision.userMessage)
+              : decision.approved
+                ? 'User approved to continue'
+                : 'User declined';
             this.pushHistory(
               {
                 step: this.step,
                 actionSummary: summary,
                 outcome: 'user_reply',
-                detail: decision.userMessage
-                  ? redactSecretsInString(decision.userMessage)
-                  : decision.approved
-                    ? 'User approved to continue'
-                    : 'User declined'
+                detail: userReplyDetail
               },
               config.historyLimit
+            );
+            this.pushRecentFrame(
+              {
+                step: this.step,
+                imageBuffer: frame.sentBuffer,
+                imageWidth: frame.sentWidth ?? frame.width,
+                imageHeight: frame.sentHeight ?? frame.height,
+                actionSummary: summary,
+                outcome: 'user_reply',
+                detail: userReplyDetail
+              },
+              config.historyImageCount
             );
             continue;
           }
@@ -861,15 +907,30 @@ export class AgentController {
               continue;
             }
             if (!decision.approved) {
+              const rejectDetail = decision.userMessage
+                ? redactSecretsInString(decision.userMessage)
+                : 'Rejected by user confirmation';
               this.emitActivity('warn', `Step ${this.step}: User rejected action ${summary}.`);
               this.pushHistory(
                 {
                   step: this.step,
                   actionSummary: summary,
                   outcome: 'rejected',
-                  detail: decision.userMessage ?? 'Rejected by user confirmation'
+                  detail: rejectDetail
                 },
                 config.historyLimit
+              );
+              this.pushRecentFrame(
+                {
+                  step: this.step,
+                  imageBuffer: frame.sentBuffer,
+                  imageWidth: frame.sentWidth ?? frame.width,
+                  imageHeight: frame.sentHeight ?? frame.height,
+                  actionSummary: summary,
+                  outcome: 'rejected',
+                  detail: rejectDetail
+                },
+                config.historyImageCount
               );
               this.logEvent(sessionId, 'action_rejected', {
                 action: redactActionForLog(action, safety.containsPotentialSecret),
@@ -941,6 +1002,18 @@ export class AgentController {
               },
               config.historyLimit
             );
+            this.pushRecentFrame(
+              {
+                step: this.step,
+                imageBuffer: frame.sentBuffer,
+                imageWidth: frame.sentWidth ?? frame.width,
+                imageHeight: frame.sentHeight ?? frame.height,
+                actionSummary: summary,
+                outcome: 'error',
+                detail: this.lastError
+              },
+              config.historyImageCount
+            );
             this.logEvent(sessionId, 'action_error', {
               action: redactActionForLog(action, safety.containsPotentialSecret),
               statusText: modelRes.status,
@@ -972,6 +1045,17 @@ export class AgentController {
                 outcome: outcomeLabel
               },
               config.historyLimit
+            );
+            this.pushRecentFrame(
+              {
+                step: this.step,
+                imageBuffer: frame.sentBuffer,
+                imageWidth: frame.sentWidth ?? frame.width,
+                imageHeight: frame.sentHeight ?? frame.height,
+                actionSummary: summary,
+                outcome: outcomeLabel
+              },
+              config.historyImageCount
             );
             this.logEvent(sessionId, 'action_executed', {
               action: redactActionForLog(action, safety.containsPotentialSecret),
@@ -1016,6 +1100,7 @@ export class AgentController {
 
   private async failStopFromLoop(sessionId: string, reason: string): Promise<void> {
     this.activeSessionId = null;
+    this.recentFrames = [];
     this.stopReason = reason;
     this.stoppedAtMs = Date.now();
     await this.deps.executor.emergencyReleaseAll(true).catch(() => {});
@@ -1032,6 +1117,7 @@ export class AgentController {
   ): void {
     if (this.activeSessionId !== sessionId) return;
     this.activeSessionId = null;
+    this.recentFrames = [];
     this.stoppedAtMs = Date.now();
     this.stopReason = reason;
     if (isError) {

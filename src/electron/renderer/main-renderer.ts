@@ -38,8 +38,9 @@ const approveBtn = el<HTMLButtonElement>('approveBtn');
 const rejectBtn = el<HTMLButtonElement>('rejectBtn');
 
 const meshEnabledInput = el<HTMLInputElement>('meshEnabledInput');
-const meshCellSizeInput = el<HTMLInputElement>('meshCellSizeInput');
+const meshCellSizeInput = el<HTMLSelectElement>('meshCellSizeInput');
 const imageMaxLongEdgeInput = el<HTMLSelectElement>('imageMaxLongEdgeInput');
+const historyImageCountInput = el<HTMLSelectElement>('historyImageCountInput');
 const confirmationLevelInput = el<HTMLSelectElement>('confirmationLevelInput');
 const requestIntervalInput = el<HTMLInputElement>('requestIntervalInput');
 const maxStepsInput = el<HTMLInputElement>('maxStepsInput');
@@ -342,6 +343,7 @@ async function init(): Promise<void> {
   meshEnabledInput.checked = data.defaults.meshEnabled;
   meshCellSizeInput.value = String(data.defaults.meshCellSize);
   imageMaxLongEdgeInput.value = String(data.defaults.maxImageLongEdge);
+  historyImageCountInput.value = String(data.defaults.historyImageCount);
   confirmationLevelInput.value = data.defaults.confirmationLevel;
   requestIntervalInput.value = String(Math.round(data.defaults.requestIntervalMs / 1000));
   maxStepsInput.value = String(data.defaults.maxSteps);
@@ -373,8 +375,11 @@ startBtn.addEventListener('click', async () => {
     monitorId: monitorSelect.value,
     dryRun: dryRunToggle.checked,
     meshEnabled: meshEnabledInput.checked,
-    meshCellSize: Number(meshCellSizeInput.value) || 32,
+    meshCellSize: Number(meshCellSizeInput.value) || 25,
     maxImageLongEdge: Number(imageMaxLongEdgeInput.value) || 0,
+    historyImageCount: Number.isInteger(Number(historyImageCountInput.value))
+      ? Number(historyImageCountInput.value)
+      : 3,
     requestIntervalMs: Math.max(1, Number(requestIntervalInput.value) || 10) * 1000,
     maxSteps: Math.max(1, Number(maxStepsInput.value) || 30),
     maxRuntimeMs: Math.max(1, Number(maxRuntimeInput.value) || 10) * 60_000,

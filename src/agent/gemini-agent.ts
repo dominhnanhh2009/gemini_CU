@@ -20,11 +20,22 @@ export interface AgentHistoryEntry {
   detail?: string;
 }
 
+export interface PreviousStepImage {
+  step: number;
+  imageBuffer: Buffer;
+  imageWidth: number;
+  imageHeight: number;
+  actionSummary?: string;
+  outcome?: AgentHistoryEntry['outcome'];
+  detail?: string;
+}
+
 export interface AgentModelRequest {
   task: string;
   imageBuffer: Buffer;
   imageWidth: number;
   imageHeight: number;
+  previousImages?: readonly PreviousStepImage[];
   meshEnabled: boolean;
   meshCellSize?: number;
   step: number;
@@ -33,6 +44,10 @@ export interface AgentModelRequest {
   timeoutMs?: number;
   signal?: AbortSignal;
 }
+
+export type AgentContentPart =
+  | { text: string }
+  | { inlineData: { mimeType: 'image/png'; data: string } };
 
 export interface AgentModelSuccess {
   ok: true;
@@ -78,13 +93,18 @@ const OuterModelResponseSchema = z.object({
 export function buildAgentSystemPrompt(): string {
   return [
     'You are a careful Windows desktop computer-use assistant controlling ONE selected monitor.',
-    'You receive a single screenshot, the user task, and a bounded summary of recent actions.',
+    'You receive the CURRENT screenshot (and optionally screenshots from a few previous steps in chronological order for visual context), the user task, and a bounded summary of recent actions.',
     'Respond ONLY with a single JSON object matching the required schema containing exactly ONE next action.',
     '',
     'COORDINATE RULES:',
     `- Use normalized integer coordinates x, y in [${ACTION_BOUNDS.coordMin}, ${ACTION_BOUNDS.coordMax}] (0=left/top, 1000=right/bottom).`,
-    '- NEVER output grid col/row indices even when a visual mesh overlay is present; use the mesh only as a visual ruler and output normalized 0..1000 integers.',
+    '- When a 0..1000 visual ruler grid overlay is present, its major lines/labels (0, 100, 200, ..., 900) and minor subdivisions directly match the normalized 0..1000 x, y scale. Read x, y directly from the ruler; NEVER output grid col/row indices.',
     '- Coordinates must be finite integers within [0, 1000].',
+    '',
+    'VISUAL HISTORY RULES:',
+    '- When previous step screenshots are attached, they appear in chronological order (oldest first) with their step number and executed action, followed by the CURRENT screenshot.',
+    '- Use previous screenshots ONLY to understand recent visual transitions (e.g., whether a click, scroll, type, or window switch changed the UI or stalled).',
+    '- ALWAYS base your next action and target coordinates strictly on the CURRENT screenshot.',
     '',
     'ACTION PROTOCOL (include ONLY fields for the chosen action type):',
     '- click / double_click / right_click / move: { type, x, y }',
@@ -125,7 +145,9 @@ export function buildAgentUserPrompt(req: AgentModelRequest): string {
     `User task: ${req.task}`,
     `Step: ${req.step} of ${req.maxSteps}`,
     `Screenshot dimensions: ${req.imageWidth}x${req.imageHeight} px${
-      req.meshEnabled ? ` (with ${req.meshCellSize ?? 32}px visual grid overlay; still output normalized 0..1000 integer x,y)` : ' (clean screenshot)'
+      req.meshEnabled
+        ? ` (with normalized 0..1000 visual ruler overlay: minor lines every ${req.meshCellSize ?? 25}, major lines & labels every 100)`
+        : ' (clean screenshot)'
     }`
   ];
 
@@ -152,8 +174,57 @@ export function buildAgentUserPrompt(req: AgentModelRequest): string {
     }
   }
 
+  const prevImages = req.previousImages ?? [];
+  if (prevImages.length > 0) {
+    const stepList = prevImages.map((p) => `#${p.step}`).join(', ');
+    lines.push(
+      `Previous screenshots attached for visual context: ${prevImages.length} (Steps ${stepList}, chronological order before the CURRENT screenshot). Use them to compare state changes, and base all coordinates strictly on the CURRENT screenshot.`
+    );
+  }
+
   lines.push('Inspect the current screenshot and return the single next JSON action.');
   return lines.join('\n');
+}
+
+/**
+ * Builds the multimodal user content parts for Gemini:
+ * chronological previous step screenshots (with step + action labels) followed by the
+ * clearly demarcated CURRENT screenshot and the structured text prompt.
+ */
+export function buildAgentContentParts(req: AgentModelRequest): AgentContentPart[] {
+  const parts: AgentContentPart[] = [];
+  const prevImages = req.previousImages ?? [];
+
+  if (prevImages.length > 0) {
+    for (const prev of prevImages) {
+      const actionDesc = prev.actionSummary
+        ? ` — action taken after this frame: ${prev.actionSummary}${prev.outcome ? ` -> ${prev.outcome}` : ''}${prev.detail ? ` (${prev.detail})` : ''}`
+        : '';
+      parts.push({
+        text: `[Previous screenshot — Step #${prev.step} (${prev.imageWidth}x${prev.imageHeight} px)${actionDesc}]`
+      });
+      parts.push({
+        inlineData: {
+          mimeType: 'image/png',
+          data: prev.imageBuffer.toString('base64')
+        }
+      });
+    }
+
+    parts.push({
+      text: `[CURRENT screenshot — Step #${req.step} (${req.imageWidth}x${req.imageHeight} px) — ACT ON THIS SCREENSHOT ONLY]`
+    });
+  }
+
+  parts.push({
+    inlineData: {
+      mimeType: 'image/png',
+      data: req.imageBuffer.toString('base64')
+    }
+  });
+  parts.push({ text: buildAgentUserPrompt(req) });
+
+  return parts;
 }
 
 /**
@@ -361,15 +432,7 @@ export class GeminiAgentClient implements AgentModelClient {
         contents: [
           {
             role: 'user',
-            parts: [
-              {
-                inlineData: {
-                  mimeType: 'image/png',
-                  data: req.imageBuffer.toString('base64')
-                }
-              },
-              { text: buildAgentUserPrompt(req) }
-            ]
+            parts: buildAgentContentParts(req)
           }
         ],
         config: {

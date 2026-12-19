@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AgentController,
   assessActionSafety,
+  buildAgentContentParts,
   buildAgentSystemPrompt,
   buildAgentUserPrompt,
   EMERGENCY_SHORTCUT_ACCELERATOR,
@@ -12,7 +13,8 @@ import {
   type AgentModelClient,
   type AgentModelRequest,
   type AgentModelResult,
-  type GlobalShortcutApi
+  type GlobalShortcutApi,
+  type PreviousStepImage
 } from '../src/agent/index.js';
 import {
   DesktopActionExecutor,
@@ -786,11 +788,13 @@ describe('AgentController lifecycle, pacing, confirmation, and STOP guarantees',
       history: [{ step: 1, actionSummary: 'click(455, 975)', outcome: 'ok' }]
     });
     expect(normalPrompt).not.toContain('Recovery hint:');
+    expect(normalPrompt).toContain('normalized 0..1000 visual ruler overlay: minor lines every 25, major lines & labels every 100');
   });
 
   it('passes maxImageLongEdge to captureFrame and sends downscaled dimensions to model while mapping clicks to native monitor bounds', async () => {
     const adapter = new MockAdapter();
     let seenCaptureMaxEdge: number | undefined;
+    let seenMeshConfig: unknown;
     let seenModelDims: { w: number; h: number } | null = null;
     let stepCalls = 0;
 
@@ -829,6 +833,7 @@ describe('AgentController lifecycle, pacing, confirmation, and STOP guarantees',
       executor: new DesktopActionExecutor(adapter),
       captureFrame: async (_mon, opts) => {
         seenCaptureMaxEdge = opts?.maxImageLongEdge;
+        seenMeshConfig = opts?.meshConfig;
         return {
           rawBuffer: DUMMY_PNG,
           sentBuffer: DUMMY_PNG,
@@ -848,6 +853,7 @@ describe('AgentController lifecycle, pacing, confirmation, and STOP guarantees',
       task: 'Downscale click test',
       monitor: MONITOR,
       inputSpace: 'physical',
+      meshEnabled: true,
       maxImageLongEdge: 1280,
       requestIntervalMs: 0,
       uiSettleMs: 0
@@ -855,10 +861,227 @@ describe('AgentController lifecycle, pacing, confirmation, and STOP guarantees',
 
     await waitForCondition(() => controller.getState() === 'DONE');
     expect(seenCaptureMaxEdge).toBe(1280);
+    expect(seenMeshConfig).toMatchObject({
+      scale: '0-1000',
+      cellSize: 25,
+      majorStep: 100,
+      opacity: 0.45,
+      majorOpacity: 0.85
+    });
     expect(seenModelDims).toEqual({ w: 1280, h: 720 });
     // Center (500, 500) still maps to native 1920x1080 center (960, 540), NOT 1280x720 center!
     const moveOp = adapter.ops.find((o) => o.op === 'setMousePos');
     expect(moveOp?.args).toEqual([960, 540]);
     await controller.shutdown('Done');
+  });
+
+  it('builds chronological multimodal parts with previous step screenshots and clear CURRENT screenshot demarcation', () => {
+    const sysPrompt = buildAgentSystemPrompt();
+    expect(sysPrompt).toContain('VISUAL HISTORY RULES:');
+    expect(sysPrompt).toContain('CURRENT screenshot');
+
+    // Without previous images -> single image + text prompt
+    const singleParts = buildAgentContentParts({
+      task: 'Open Notepad',
+      imageBuffer: Buffer.from('current-png'),
+      imageWidth: 1280,
+      imageHeight: 720,
+      meshEnabled: true,
+      step: 1,
+      maxSteps: 10,
+      history: []
+    });
+    expect(singleParts).toHaveLength(2);
+    expect(singleParts[0]).toEqual({
+      inlineData: { mimeType: 'image/png', data: Buffer.from('current-png').toString('base64') }
+    });
+    expect('text' in singleParts[1]! && singleParts[1]!.text).not.toContain('Previous screenshots attached');
+
+    // With 2 previous images -> labeled chronological prev1, prev2, CURRENT label + image, user prompt
+    const prevImages: PreviousStepImage[] = [
+      {
+        step: 1,
+        imageBuffer: Buffer.from('step-1-png'),
+        imageWidth: 1280,
+        imageHeight: 720,
+        actionSummary: 'click(100, 200)',
+        outcome: 'ok'
+      },
+      {
+        step: 2,
+        imageBuffer: Buffer.from('step-2-png'),
+        imageWidth: 1280,
+        imageHeight: 720,
+        actionSummary: 'type("hello")',
+        outcome: 'ok'
+      }
+    ];
+    const multiParts = buildAgentContentParts({
+      task: 'Open Notepad',
+      imageBuffer: Buffer.from('step-3-png'),
+      imageWidth: 1280,
+      imageHeight: 720,
+      previousImages: prevImages,
+      meshEnabled: false,
+      step: 3,
+      maxSteps: 10,
+      history: [
+        { step: 1, actionSummary: 'click(100, 200)', outcome: 'ok' },
+        { step: 2, actionSummary: 'type("hello")', outcome: 'ok' }
+      ]
+    });
+
+    // 2*(label+img) + CURRENT label + CURRENT img + user prompt = 7 parts
+    expect(multiParts).toHaveLength(7);
+    expect('text' in multiParts[0]! && multiParts[0]!.text).toContain('Step #1');
+    expect('text' in multiParts[0]! && multiParts[0]!.text).toContain('click(100, 200) -> ok');
+    expect(multiParts[1]).toEqual({
+      inlineData: { mimeType: 'image/png', data: Buffer.from('step-1-png').toString('base64') }
+    });
+    expect('text' in multiParts[2]! && multiParts[2]!.text).toContain('Step #2');
+    expect('text' in multiParts[2]! && multiParts[2]!.text).toContain('type("hello") -> ok');
+    expect(multiParts[3]).toEqual({
+      inlineData: { mimeType: 'image/png', data: Buffer.from('step-2-png').toString('base64') }
+    });
+    expect('text' in multiParts[4]! && multiParts[4]!.text).toContain('CURRENT screenshot — Step #3');
+    expect('text' in multiParts[4]! && multiParts[4]!.text).toContain('ACT ON THIS SCREENSHOT ONLY');
+    expect(multiParts[5]).toEqual({
+      inlineData: { mimeType: 'image/png', data: Buffer.from('step-3-png').toString('base64') }
+    });
+    expect('text' in multiParts[6]! && multiParts[6]!.text).toContain(
+      'Previous screenshots attached for visual context: 2 (Steps #1, #2'
+    );
+  });
+
+  it('maintains a bounded sliding window of previous screenshots across steps and respects historyImageCount=0', async () => {
+    const adapter = new MockAdapter();
+    let captureIdx = 0;
+    const seenPrevSteps: Array<Array<{ step: number; buf: string; action?: string }>> = [];
+    let callNum = 0;
+
+    const modelClient: AgentModelClient = {
+      model: 'mock-gemini',
+      async nextAction(req: AgentModelRequest): Promise<AgentModelResult> {
+        callNum++;
+        seenPrevSteps.push(
+          (req.previousImages ?? []).map((p) => ({
+            step: p.step,
+            buf: p.imageBuffer.toString('utf8'),
+            action: p.actionSummary
+          }))
+        );
+        // Inject a transient model error on call 3 to verify failed calls do not pollute previousImages
+        if (callNum === 3) {
+          return {
+            ok: false,
+            model: 'mock-gemini',
+            errorType: 'invalid_response',
+            errorMessage: 'Transient parse error',
+            httpStatus: null,
+            rawText: '{bad',
+            latencyMs: 5,
+            usage: null
+          };
+        }
+        if (callNum <= 5) {
+          return {
+            ok: true,
+            model: 'mock-gemini',
+            status: `Click step ${callNum}`,
+            requiresConfirmation: false,
+            action: { type: 'click', x: 100 * callNum, y: 200 },
+            rawText: '{}',
+            latencyMs: 5,
+            usage: null
+          };
+        }
+        return {
+          ok: true,
+          model: 'mock-gemini',
+          status: 'Done',
+          requiresConfirmation: false,
+          action: { type: 'done', message: 'Complete' },
+          rawText: '{}',
+          latencyMs: 5,
+          usage: null
+        };
+      }
+    };
+
+    const controller = new AgentController({
+      modelClient,
+      executor: new DesktopActionExecutor(adapter),
+      captureFrame: async () => {
+        captureIdx++;
+        const buf = Buffer.from(`frame-${captureIdx}`, 'utf8');
+        return {
+          rawBuffer: buf,
+          sentBuffer: buf,
+          width: 1920,
+          height: 1080,
+          sentWidth: 1280,
+          sentHeight: 720,
+          captureSpace: 'physical',
+          monitor: MONITOR,
+          capturedAtMs: Date.now()
+        };
+      },
+      verifyHotkeyRegistered: () => true
+    });
+
+    // Run 1: historyImageCount = 2
+    controller.start({
+      task: 'Sliding window test',
+      monitor: MONITOR,
+      inputSpace: 'physical',
+      dryRun: true,
+      historyImageCount: 2,
+      requestIntervalMs: 0,
+      uiSettleMs: 0
+    });
+
+    await waitForCondition(() => controller.getState() === 'DONE');
+
+    // Call 1 (step 1): []
+    // Call 2 (step 2): [step 1 frame-1]
+    // Call 3 (step 3 error): [step 1 frame-1, step 2 frame-2]
+    // Call 4 (retry step 3 ok): still [step 1 frame-1, step 2 frame-2] (frame-3 not pushed on model error)
+    // Call 5 (step 4 ok): [step 2 frame-2, step 3 frame-4]
+    // Call 6 (step 5 done): [step 3 frame-4, step 4 frame-5]
+    expect(seenPrevSteps).toEqual([
+      [],
+      [{ step: 1, buf: 'frame-1', action: 'click(100, 200)' }],
+      [
+        { step: 1, buf: 'frame-1', action: 'click(100, 200)' },
+        { step: 2, buf: 'frame-2', action: 'click(200, 200)' }
+      ],
+      [
+        { step: 1, buf: 'frame-1', action: 'click(100, 200)' },
+        { step: 2, buf: 'frame-2', action: 'click(200, 200)' }
+      ],
+      [
+        { step: 2, buf: 'frame-2', action: 'click(200, 200)' },
+        { step: 3, buf: 'frame-4', action: 'click(400, 200)' }
+      ],
+      [
+        { step: 3, buf: 'frame-4', action: 'click(400, 200)' },
+        { step: 4, buf: 'frame-5', action: 'click(500, 200)' }
+      ]
+    ]);
+
+    // Run 2: historyImageCount = 0 -> always empty and fresh across sessions
+    seenPrevSteps.length = 0;
+    callNum = 4; // 1 click then done
+    controller.start({
+      task: 'Zero history images test',
+      monitor: MONITOR,
+      inputSpace: 'physical',
+      dryRun: true,
+      historyImageCount: 0,
+      requestIntervalMs: 0,
+      uiSettleMs: 0
+    });
+    await waitForCondition(() => controller.getState() === 'DONE');
+    expect(seenPrevSteps).toEqual([[], []]);
   });
 });

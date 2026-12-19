@@ -9,7 +9,7 @@ import {
 } from '../src/electron/ipc-schemas.js';
 
 describe('Electron IPC Zod payload validation', () => {
-  it('accepts valid start payload and applies defaults (dryRun=false, meshCellSize=32, maxImageLongEdge=0, interval>=10s)', () => {
+  it('accepts valid start payload and applies defaults (dryRun=false, meshCellSize=25, maxImageLongEdge=0, interval>=10s)', () => {
     const parsed = StartSessionPayloadSchema.safeParse({
       task: 'Open Notepad and type hello',
       model: 'gemini-3.1-flash-lite',
@@ -18,9 +18,10 @@ describe('Electron IPC Zod payload validation', () => {
     expect(parsed.success).toBe(true);
     if (parsed.success) {
       expect(parsed.data.dryRun).toBe(false);
-      expect(parsed.data.meshEnabled).toBe(true);
-      expect(parsed.data.meshCellSize).toBe(32);
+      expect(parsed.data.meshEnabled).toBe(false);
+      expect(parsed.data.meshCellSize).toBe(25);
       expect(parsed.data.maxImageLongEdge).toBe(0);
+      expect(parsed.data.historyImageCount).toBe(3);
       expect(parsed.data.confirmationLevel).toBe('balanced');
       expect(parsed.data.requestIntervalMs).toBe(10_000);
       expect(parsed.data.maxSteps).toBe(30);
@@ -32,12 +33,16 @@ describe('Electron IPC Zod payload validation', () => {
       task: 'Open Notepad',
       model: 'gemini-3.1-flash-lite',
       monitorId: '\\\\.\\DISPLAY1',
+      meshCellSize: 12.5,
       maxImageLongEdge: 1280,
+      historyImageCount: 4,
       confirmationLevel: 'off'
     });
     expect(downscaled.success).toBe(true);
     if (downscaled.success) {
+      expect(downscaled.data.meshCellSize).toBe(12.5);
       expect(downscaled.data.maxImageLongEdge).toBe(1280);
+      expect(downscaled.data.historyImageCount).toBe(4);
       expect(downscaled.data.confirmationLevel).toBe('off');
     }
   });
@@ -107,6 +112,34 @@ describe('Electron IPC Zod payload validation', () => {
         confirmationLevel: 'invalid'
       }).success
     ).toBe(false);
+
+    // Invalid historyImageCount (negative, above 5, or non-integer)
+    expect(
+      StartSessionPayloadSchema.safeParse({
+        task: 'Test',
+        model: 'gemini-3.1-flash-lite',
+        monitorId: '\\\\.\\DISPLAY1',
+        historyImageCount: -1
+      }).success
+    ).toBe(false);
+
+    expect(
+      StartSessionPayloadSchema.safeParse({
+        task: 'Test',
+        model: 'gemini-3.1-flash-lite',
+        monitorId: '\\\\.\\DISPLAY1',
+        historyImageCount: 6
+      }).success
+    ).toBe(false);
+
+    expect(
+      StartSessionPayloadSchema.safeParse({
+        task: 'Test',
+        model: 'gemini-3.1-flash-lite',
+        monitorId: '\\\\.\\DISPLAY1',
+        historyImageCount: 0
+      }).success
+    ).toBe(true);
 
     // Other schemas
     expect(StopRequestPayloadSchema.safeParse({ source: 'overlay' }).success).toBe(true);

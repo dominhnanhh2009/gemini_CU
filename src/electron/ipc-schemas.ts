@@ -30,8 +30,8 @@ export const StartSessionPayloadSchema = z
     model: z.string().trim().min(1, 'Model selection is required').max(120),
     monitorId: z.string().trim().min(1, 'Monitor selection is required').max(120),
     dryRun: z.boolean().default(false),
-    meshEnabled: z.boolean().default(true),
-    meshCellSize: z.number().int().min(8).max(128).default(32),
+    meshEnabled: z.boolean().default(false),
+    meshCellSize: z.number().min(5).max(250).default(25),
     maxImageLongEdge: z
       .number()
       .int()
@@ -39,6 +39,7 @@ export const StartSessionPayloadSchema = z
         message: 'maxImageLongEdge must be 0 (original) or between 320 and 4096'
       })
       .default(0),
+    historyImageCount: z.number().int().min(0).max(5).default(3),
     requestIntervalMs: z.number().int().min(1000).max(120_000).default(10_000),
     maxSteps: z.number().int().min(1).max(100).default(30),
     maxRuntimeMs: z.number().int().min(10_000).max(3_600_000).default(600_000),
@@ -116,6 +117,7 @@ export interface InitPayload {
     meshEnabled: boolean;
     meshCellSize: number;
     maxImageLongEdge: number;
+    historyImageCount: number;
     requestIntervalMs: number;
     maxSteps: number;
     maxRuntimeMs: number;
