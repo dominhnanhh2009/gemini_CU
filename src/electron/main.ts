@@ -334,10 +334,20 @@ function getExcludedUiRects(): Rect[] {
   if (!mon) return [];
   const rects: Rect[] = [];
 
+  // Overlay is always-on-top, so any click inside its bounds would hit the overlay.
   if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) {
     rects.push(toInputRect(overlayWin.getBounds(), mon, verifiedInputSpace));
   }
-  if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized()) {
+  // Only exclude the main control window when it is actually focused in the foreground.
+  // Otherwise, windows opened above it (e.g. Start Menu, Notepad, Save As dialogs) would
+  // be falsely blocked by mainWin's background bounds.
+  if (
+    mainWin &&
+    !mainWin.isDestroyed() &&
+    mainWin.isVisible() &&
+    !mainWin.isMinimized() &&
+    mainWin.isFocused()
+  ) {
     rects.push(toInputRect(mainWin.getBounds(), mon, verifiedInputSpace));
   }
 

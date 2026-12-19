@@ -3,6 +3,7 @@ import {
   AgentController,
   assessActionSafety,
   buildAgentSystemPrompt,
+  buildAgentUserPrompt,
   EMERGENCY_SHORTCUT_ACCELERATOR,
   EmergencyHotkeyManager,
   parseAgentModelText,
@@ -680,10 +681,58 @@ describe('AgentController lifecycle, pacing, confirmation, and STOP guarantees',
     expect(shutRes.stopped).toBe(true);
   });
 
-  it('instructs the model to describe the intended step in status rather than generic outcome words', () => {
+  it('instructs the model to describe the intended step in status and recover from failed or repeated clicks', () => {
     const prompt = buildAgentSystemPrompt();
     expect(prompt).toContain('STATUS FIELD:');
     expect(prompt).toContain('NEVER write generic outcome words like "success"');
+    expect(prompt).toContain('RECOVERY RULES:');
+
+    const excludedHintPrompt = buildAgentUserPrompt({
+      task: 'Open Notepad',
+      imageBuffer: DUMMY_PNG,
+      imageWidth: 1920,
+      imageHeight: 1080,
+      meshEnabled: true,
+      step: 4,
+      maxSteps: 30,
+      history: [
+        {
+          step: 3,
+          actionSummary: 'click(385, 310)',
+          outcome: 'error',
+          detail: 'Target coordinate (739, 334) intersects an excluded UI region (580,206 760x620)'
+        }
+      ]
+    });
+    expect(excludedHintPrompt).toContain('Recovery hint:');
+    expect(excludedHintPrompt).toContain('Do NOT click the exact same coordinates again');
+
+    const repeatHintPrompt = buildAgentUserPrompt({
+      task: 'Open Notepad',
+      imageBuffer: DUMMY_PNG,
+      imageWidth: 1920,
+      imageHeight: 1080,
+      meshEnabled: true,
+      step: 3,
+      maxSteps: 30,
+      history: [
+        { step: 1, actionSummary: 'click(455, 975)', outcome: 'ok' },
+        { step: 2, actionSummary: 'click(455, 975)', outcome: 'ok' }
+      ]
+    });
+    expect(repeatHintPrompt).toContain('Recovery hint: The last 2 steps repeated "click(455, 975)"');
+
+    const normalPrompt = buildAgentUserPrompt({
+      task: 'Open Notepad',
+      imageBuffer: DUMMY_PNG,
+      imageWidth: 1920,
+      imageHeight: 1080,
+      meshEnabled: true,
+      step: 2,
+      maxSteps: 30,
+      history: [{ step: 1, actionSummary: 'click(455, 975)', outcome: 'ok' }]
+    });
+    expect(normalPrompt).not.toContain('Recovery hint:');
   });
 
   it('passes maxImageLongEdge to captureFrame and sends downscaled dimensions to model while mapping clicks to native monitor bounds', async () => {
