@@ -39,11 +39,11 @@ npm install -D typescript tsx @types/node vitest
 
 ## 3. Triển khai khung dự án
 
-- [ ] Tạo các module theo `SPEC.md`.
-- [ ] Implement Gemini locator, mesh generator, dataset loader, evaluator, sweeper và report.
-- [ ] Chuẩn bị 4–6 screenshot sample, tổng khoảng 20 mục tiêu gồm nút lớn, icon nhỏ, checkbox và mục tiêu sát nhau; đánh dấu bbox thủ công. Dùng ảnh không chứa dữ liệu riêng tư.
-- [ ] Viết unit test cho chuyển đổi tọa độ, ô biên, hit/miss và validation.
-- [ ] Tạo CLI chạy baseline, một cấu hình mesh hoặc sweep. Có giới hạn request, rate limit cấu hình được, lưu kết quả và resume.
+- [x] Tạo các module theo `SPEC.md`: `src/vision/mesh.ts`, `src/vision/gemini.ts`, `src/benchmark/dataset.ts`, `src/benchmark/evaluator.ts`, `src/benchmark/sweeper.ts`, `src/benchmark/report.ts`, `src/cli.ts`, `src/desktop/README.md` (dành cho Phase 2).
+- [x] Implement Gemini locator, mesh generator, dataset loader, evaluator, sweeper và report.
+- [x] Chuẩn bị 6 screenshot sample (`1280x720`, không chứa dữ liệu riêng tư), tổng 22 mục tiêu (14 `tuning` trên 4 ảnh + 8 `validation` giữ riêng trên 2 ảnh) phủ đủ 4 nhóm (`large_button`: 5, `small_icon`: 6, `checkbox`: 5, `adjacent_target`: 6); đã kiểm chứng bằng `npm run cli -- validate-dataset`.
+- [x] Viết unit test cho chuyển đổi tọa độ, ô biên, hit/miss, validation và sweeper/resume (`tests/mesh.test.ts`, `tests/evaluator.test.ts`, `tests/sweeper.test.ts`): 14/14 tests pass (`vitest@3.2.4`, đổi từ `vitest@5.1.2` do `rolldown` trên bản Node MinGW/MSYS2 tìm binding `win32-x64-gnu`), `tsc --noEmit` 0 lỗi.
+- [x] Tạo CLI (`npm run cli -- validate-dataset | baseline | mesh | sweep | report`) hỗ trợ chạy baseline, một cấu hình mesh hoặc sweep theo stage, có `--budget`, `--rpm`, lưu JSONL, resume và ảnh debug.
 
 ## 4. Chạy sweeper và báo cáo
 

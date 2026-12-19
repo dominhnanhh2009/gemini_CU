@@ -1,0 +1,292 @@
+{
+  "version": 1,
+  "description": "Phase 1 synthetic desktop GUI benchmark dataset (1280x720, privacy-free). 4 tuning screenshots (14 targets) + 2 held-out validation screenshots (8 targets).",
+  "targets": [
+    {
+      "id": "t01_new_report_btn",
+      "split": "tuning",
+      "image": "01_dashboard.png",
+      "instruction": "Click the blue \"+ New Report\" button in the top-right of the dashboard content area.",
+      "category": "large_button",
+      "bbox": [
+        1070,
+        88,
+        1230,
+        128
+      ]
+    },
+    {
+      "id": "t02_notif_bell_icon",
+      "split": "tuning",
+      "image": "01_dashboard.png",
+      "instruction": "Click the notification bell icon with the red dot in the dark top navigation bar.",
+      "category": "small_icon",
+      "bbox": [
+        1156,
+        16,
+        1184,
+        44
+      ]
+    },
+    {
+      "id": "t03_range_30d_btn",
+      "split": "tuning",
+      "image": "01_dashboard.png",
+      "instruction": "Click the \"30D\" timeframe button between \"7D\" and \"90D\".",
+      "category": "adjacent_target",
+      "bbox": [
+        792,
+        92,
+        844,
+        124
+      ]
+    },
+    {
+      "id": "t04_autosync_checkbox",
+      "split": "tuning",
+      "image": "01_dashboard.png",
+      "instruction": "Click the checkbox square next to \"Auto-refresh metrics\" in the left sidebar Display Filters card.",
+      "category": "checkbox",
+      "bbox": [
+        32,
+        468,
+        50,
+        486
+      ]
+    },
+    {
+      "id": "t05_save_changes_btn",
+      "split": "tuning",
+      "image": "02_settings_form.png",
+      "instruction": "Click the green \"Save Changes\" button at the bottom-right of the settings panel.",
+      "category": "large_button",
+      "bbox": [
+        1050,
+        620,
+        1210,
+        662
+      ]
+    },
+    {
+      "id": "t06_weekly_digest_checkbox",
+      "split": "tuning",
+      "image": "02_settings_form.png",
+      "instruction": "Click the checkbox square next to \"Weekly email digest\".",
+      "category": "checkbox",
+      "bbox": [
+        316,
+        336,
+        336,
+        356
+      ]
+    },
+    {
+      "id": "t07_security_tab",
+      "split": "tuning",
+      "image": "02_settings_form.png",
+      "instruction": "Click the \"Security\" tab between \"Notifications\" and \"Billing\".",
+      "category": "adjacent_target",
+      "bbox": [
+        530,
+        124,
+        622,
+        160
+      ]
+    },
+    {
+      "id": "t08_rate_limit_help_icon",
+      "split": "tuning",
+      "image": "02_settings_form.png",
+      "instruction": "Click the circular \"?\" help icon next to the \"API Rate Limit (requests/min)\" label.",
+      "category": "small_icon",
+      "bbox": [
+        552,
+        468,
+        574,
+        490
+      ]
+    },
+    {
+      "id": "t09_row3_checkbox",
+      "split": "tuning",
+      "image": "03_data_table.png",
+      "instruction": "Click the row selection checkbox on the left of issue ISS-103 (\"Fix memory leak in worker\").",
+      "category": "checkbox",
+      "bbox": [
+        52,
+        344,
+        70,
+        362
+      ]
+    },
+    {
+      "id": "t10_row4_delete_icon",
+      "split": "tuning",
+      "image": "03_data_table.png",
+      "instruction": "Click the red trash/delete icon in the Actions column for issue ISS-104 (\"Update TLS certificates\").",
+      "category": "small_icon",
+      "bbox": [
+        1198,
+        400,
+        1222,
+        424
+      ]
+    },
+    {
+      "id": "t11_page_3_btn",
+      "split": "tuning",
+      "image": "03_data_table.png",
+      "instruction": "Click page number \"3\" in the pagination bar at the bottom-right.",
+      "category": "adjacent_target",
+      "bbox": [
+        1078,
+        636,
+        1110,
+        668
+      ]
+    },
+    {
+      "id": "t12_align_center_btn",
+      "split": "tuning",
+      "image": "04_editor_toolbar.png",
+      "instruction": "Click the center-align text icon button (middle button of the three text alignment buttons in the formatting toolbar).",
+      "category": "adjacent_target",
+      "bbox": [
+        456,
+        62,
+        486,
+        92
+      ]
+    },
+    {
+      "id": "t13_sidebar_search_icon",
+      "split": "tuning",
+      "image": "04_editor_toolbar.png",
+      "instruction": "Click the magnifying glass search icon in the dark left activity bar.",
+      "category": "small_icon",
+      "bbox": [
+        16,
+        126,
+        44,
+        154
+      ]
+    },
+    {
+      "id": "t14_publish_btn",
+      "split": "tuning",
+      "image": "04_editor_toolbar.png",
+      "instruction": "Click the purple \"Publish\" button in the top-right corner.",
+      "category": "large_button",
+      "bbox": [
+        1156,
+        14,
+        1256,
+        46
+      ]
+    },
+    {
+      "id": "v01_upload_files_btn",
+      "split": "validation",
+      "image": "05_file_manager.png",
+      "instruction": "Click the blue \"Upload Files\" button in the left sidebar.",
+      "category": "large_button",
+      "bbox": [
+        24,
+        88,
+        204,
+        130
+      ]
+    },
+    {
+      "id": "v02_grid_view_toggle",
+      "split": "validation",
+      "image": "05_file_manager.png",
+      "instruction": "Click the Grid View (four squares) toggle button right next to the List View button in the upper-right toolbar.",
+      "category": "adjacent_target",
+      "bbox": [
+        1146,
+        86,
+        1178,
+        118
+      ]
+    },
+    {
+      "id": "v03_budget_file_checkbox",
+      "split": "validation",
+      "image": "05_file_manager.png",
+      "instruction": "Click the checkbox square on the left of \"Q4_Budget_Summary.xlsx\".",
+      "category": "checkbox",
+      "bbox": [
+        272,
+        266,
+        290,
+        284
+      ]
+    },
+    {
+      "id": "v04_checklist_star_icon",
+      "split": "validation",
+      "image": "05_file_manager.png",
+      "instruction": "Click the star icon in the Star column for \"Release_Checklist.md\".",
+      "category": "small_icon",
+      "bbox": [
+        1086,
+        376,
+        1110,
+        400
+      ]
+    },
+    {
+      "id": "v05_confirm_pay_btn",
+      "split": "validation",
+      "image": "06_checkout_modal.png",
+      "instruction": "Click the blue \"Confirm & Pay\" button at the bottom-right of the checkout modal.",
+      "category": "large_button",
+      "bbox": [
+        782,
+        548,
+        950,
+        592
+      ]
+    },
+    {
+      "id": "v06_modal_close_icon",
+      "split": "validation",
+      "image": "06_checkout_modal.png",
+      "instruction": "Click the \"X\" close button in the top-right corner of the \"Review Your Order\" modal.",
+      "category": "small_icon",
+      "bbox": [
+        926,
+        124,
+        952,
+        150
+      ]
+    },
+    {
+      "id": "v07_terms_checkbox",
+      "split": "validation",
+      "image": "06_checkout_modal.png",
+      "instruction": "Click the checkbox square next to \"I agree to the terms of service and return policy\".",
+      "category": "checkbox",
+      "bbox": [
+        334,
+        496,
+        352,
+        514
+      ]
+    },
+    {
+      "id": "v08_cable_qty_plus_btn",
+      "split": "validation",
+      "image": "06_checkout_modal.png",
+      "instruction": "Click the \"+\" quantity increment button for \"Braided USB-C Cable (2m)\".",
+      "category": "adjacent_target",
+      "bbox": [
+        892,
+        296,
+        922,
+        326
+      ]
+    }
+  ]
+}
