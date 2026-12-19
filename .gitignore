@@ -13,6 +13,7 @@ coverage/
 *.tsbuildinfo
 
 # Logs & OS artifacts
+results/sessions/
 *.log
 npm-debug.log*
 .DS_Store

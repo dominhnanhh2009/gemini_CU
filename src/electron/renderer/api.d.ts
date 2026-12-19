@@ -103,6 +103,7 @@ export interface InitPayloadView {
     dryRun: boolean;
     meshEnabled: boolean;
     meshCellSize: number;
+    maxImageLongEdge: number;
     requestIntervalMs: number;
     maxSteps: number;
     maxRuntimeMs: number;

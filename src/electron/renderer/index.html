@@ -67,7 +67,7 @@
             <button id="stopBtn" type="button" class="btn btn-danger" disabled>STOP</button>
           </div>
           <label class="toggle-inline" for="dryRunToggle">
-            <input id="dryRunToggle" type="checkbox" checked />
+            <input id="dryRunToggle" type="checkbox" />
             <span>Dry-run (zero OS input)</span>
           </label>
         </div>
@@ -102,6 +102,18 @@
           <label class="number-field" for="meshCellSizeInput">
             <span>Mesh cell size (px)</span>
             <input id="meshCellSizeInput" type="number" min="8" max="128" step="8" value="32" />
+          </label>
+
+          <label class="number-field" for="imageMaxLongEdgeInput">
+            <span>Screenshot downscale (max edge)</span>
+            <select id="imageMaxLongEdgeInput" aria-label="Screenshot downscale max long edge">
+              <option value="0" selected>Original (Full Res)</option>
+              <option value="1600">1600 px (High)</option>
+              <option value="1280">1280 px (Balanced)</option>
+              <option value="1024">1024 px (Low Token)</option>
+              <option value="768">768 px (Ultra-Low Token)</option>
+              <option value="640">640 px (Minimal)</option>
+            </select>
           </label>
 
           <label class="number-field" for="requestIntervalInput">

@@ -1,8 +1,11 @@
+import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
   ACTION_BOUNDS,
+  computeDownscaledDimensions,
   DesktopActionExecutor,
   detectInputCoordinateSpace,
+  downscaleScreenshotBuffer,
   isEmergencyShortcutChord,
   isMonitorGeometryEqual,
   isPointInRect,
@@ -476,5 +479,63 @@ describe('DesktopActionExecutor safety, cleanup, and cancellation', () => {
     expect(r2.ok).toBe(false);
     expect(r2.error).toContain('serialized');
     expect(mock.calls).toHaveLength(0);
+  });
+});
+
+describe('Screenshot aspect-ratio downscaling', () => {
+  it('computes exact aspect-ratio dimensions for landscape and portrait and never upscales', () => {
+    expect(computeDownscaledDimensions(1920, 1080, 0)).toEqual({
+      width: 1920,
+      height: 1080,
+      downscaled: false
+    });
+    expect(computeDownscaledDimensions(1920, 1080, 1280)).toEqual({
+      width: 1280,
+      height: 720,
+      downscaled: true
+    });
+    expect(computeDownscaledDimensions(1920, 1080, 1024)).toEqual({
+      width: 1024,
+      height: 576,
+      downscaled: true
+    });
+    expect(computeDownscaledDimensions(1920, 1080, 768)).toEqual({
+      width: 768,
+      height: 432,
+      downscaled: true
+    });
+    expect(computeDownscaledDimensions(1080, 1920, 1280)).toEqual({
+      width: 720,
+      height: 1280,
+      downscaled: true
+    });
+    // Never upscales smaller image
+    expect(computeDownscaledDimensions(800, 600, 1280)).toEqual({
+      width: 800,
+      height: 600,
+      downscaled: false
+    });
+  });
+
+  it('downscales real PNG buffers via sharp while preserving aspect ratio', async () => {
+    const png1080p = await sharp({
+      create: { width: 1920, height: 1080, channels: 3, background: { r: 20, g: 30, b: 40 } }
+    })
+      .png()
+      .toBuffer();
+
+    const resized = await downscaleScreenshotBuffer(png1080p, 1280);
+    expect(resized.downscaled).toBe(true);
+    expect(resized.width).toBe(1280);
+    expect(resized.height).toBe(720);
+    const meta = await sharp(resized.buffer).metadata();
+    expect(meta.width).toBe(1280);
+    expect(meta.height).toBe(720);
+
+    // Original preset (0) returns buffer unchanged
+    const unchanged = await downscaleScreenshotBuffer(png1080p, 0);
+    expect(unchanged.downscaled).toBe(false);
+    expect(unchanged.width).toBe(1920);
+    expect(unchanged.height).toBe(1080);
   });
 });

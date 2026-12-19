@@ -42,6 +42,8 @@ export interface AgentSessionConfig {
   dryRun: boolean;
   meshEnabled: boolean;
   meshCellSize: number;
+  /** Optional max long-edge pixels for aspect-ratio downscaling sent to model (0 = original resolution). */
+  maxImageLongEdge: number;
   /** Minimum delay between consecutive model request starts (default >= 10,000 ms). */
   requestIntervalMs: number;
   /** Maximum number of agent steps per session (default 30). */
@@ -63,9 +65,10 @@ export interface AgentSessionConfig {
 }
 
 export const DEFAULT_AGENT_SETTINGS: Omit<AgentSessionConfig, 'task' | 'monitor' | 'inputSpace'> = {
-  dryRun: true,
+  dryRun: false,
   meshEnabled: true,
   meshCellSize: 32,
+  maxImageLongEdge: 0,
   requestIntervalMs: 10_000,
   maxSteps: 30,
   maxRuntimeMs: 10 * 60 * 1000,
@@ -303,6 +306,10 @@ export class AgentController {
       ...DEFAULT_AGENT_SETTINGS,
       ...partialConfig,
       task: trimmedTask,
+      maxImageLongEdge:
+        partialConfig.maxImageLongEdge && partialConfig.maxImageLongEdge > 0
+          ? Math.max(320, Math.min(4096, Math.round(partialConfig.maxImageLongEdge)))
+          : 0,
       requestIntervalMs: Math.max(0, partialConfig.requestIntervalMs ?? DEFAULT_AGENT_SETTINGS.requestIntervalMs),
       maxSteps: Math.max(1, Math.min(200, partialConfig.maxSteps ?? DEFAULT_AGENT_SETTINGS.maxSteps)),
       maxRuntimeMs: Math.max(1000, partialConfig.maxRuntimeMs ?? DEFAULT_AGENT_SETTINGS.maxRuntimeMs),
@@ -334,7 +341,7 @@ export class AgentController {
     this.transitionState('RUNNING');
     this.emitActivity(
       'info',
-      `Session started (${config.dryRun ? 'DRY-RUN' : 'LIVE'}, model=${this.deps.modelClient.model}, monitor=${config.monitor.name}).`
+      `Session started (${config.dryRun ? 'DRY-RUN' : 'LIVE'}, model=${this.deps.modelClient.model}, monitor=${config.monitor.name}${config.maxImageLongEdge > 0 ? `, maxEdge=${config.maxImageLongEdge}px` : ''}).`
     );
     this.logEvent(sessionId, 'session_start', {
       statusText: `Started (${config.dryRun ? 'dry-run' : 'live'})`
@@ -672,7 +679,13 @@ export class AgentController {
             if (!this.isStepCurrent(sessionId, myGen, sessionSignal, stepSignal)) {
               continue;
             }
-            frame = await raceWithAbort(this.deps.captureFrame(config.monitor, { meshConfig }), stepSignal);
+            frame = await raceWithAbort(
+              this.deps.captureFrame(config.monitor, {
+                meshConfig,
+                maxImageLongEdge: config.maxImageLongEdge > 0 ? config.maxImageLongEdge : undefined
+              }),
+              stepSignal
+            );
           } finally {
             await this.deps.afterCapture?.();
           }
@@ -692,8 +705,8 @@ export class AgentController {
             this.deps.modelClient.nextAction({
               task: config.task,
               imageBuffer: frame.sentBuffer,
-              imageWidth: frame.width,
-              imageHeight: frame.height,
+              imageWidth: frame.sentWidth ?? frame.width,
+              imageHeight: frame.sentHeight ?? frame.height,
               meshEnabled: config.meshEnabled,
               meshCellSize: config.meshEnabled ? config.meshCellSize : undefined,
               step: nextStepNum,

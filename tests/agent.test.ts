@@ -685,4 +685,78 @@ describe('AgentController lifecycle, pacing, confirmation, and STOP guarantees',
     expect(prompt).toContain('STATUS FIELD:');
     expect(prompt).toContain('NEVER write generic outcome words like "success"');
   });
+
+  it('passes maxImageLongEdge to captureFrame and sends downscaled dimensions to model while mapping clicks to native monitor bounds', async () => {
+    const adapter = new MockAdapter();
+    let seenCaptureMaxEdge: number | undefined;
+    let seenModelDims: { w: number; h: number } | null = null;
+    let stepCalls = 0;
+
+    const modelClient: AgentModelClient = {
+      model: 'mock-gemini',
+      async nextAction(req: AgentModelRequest): Promise<AgentModelResult> {
+        stepCalls++;
+        seenModelDims = { w: req.imageWidth, h: req.imageHeight };
+        if (stepCalls === 1) {
+          return {
+            ok: true,
+            model: 'mock-gemini',
+            status: 'Click center of screen',
+            requiresConfirmation: false,
+            action: { type: 'click', x: 500, y: 500 },
+            rawText: '{}',
+            latencyMs: 5,
+            usage: null
+          };
+        }
+        return {
+          ok: true,
+          model: 'mock-gemini',
+          status: 'Task finished',
+          requiresConfirmation: false,
+          action: { type: 'done', message: 'Clicked center' },
+          rawText: '{}',
+          latencyMs: 5,
+          usage: null
+        };
+      }
+    };
+
+    const controller = new AgentController({
+      modelClient,
+      executor: new DesktopActionExecutor(adapter),
+      captureFrame: async (_mon, opts) => {
+        seenCaptureMaxEdge = opts?.maxImageLongEdge;
+        return {
+          rawBuffer: DUMMY_PNG,
+          sentBuffer: DUMMY_PNG,
+          width: 1920,
+          height: 1080,
+          sentWidth: 1280,
+          sentHeight: 720,
+          captureSpace: 'physical',
+          monitor: MONITOR,
+          capturedAtMs: Date.now()
+        };
+      },
+      verifyHotkeyRegistered: () => true
+    });
+
+    controller.start({
+      task: 'Downscale click test',
+      monitor: MONITOR,
+      inputSpace: 'physical',
+      maxImageLongEdge: 1280,
+      requestIntervalMs: 0,
+      uiSettleMs: 0
+    });
+
+    await waitForCondition(() => controller.getState() === 'DONE');
+    expect(seenCaptureMaxEdge).toBe(1280);
+    expect(seenModelDims).toEqual({ w: 1280, h: 720 });
+    // Center (500, 500) still maps to native 1920x1080 center (960, 540), NOT 1280x720 center!
+    const moveOp = adapter.ops.find((o) => o.op === 'setMousePos');
+    expect(moveOp?.args).toEqual([960, 540]);
+    await controller.shutdown('Done');
+  });
 });
