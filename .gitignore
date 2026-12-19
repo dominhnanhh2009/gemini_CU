@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Environment variables & local secrets
+.env
+.env.*
+!.env.example
+gem_api_key.txt
+
+# Build & test outputs
+dist/
+coverage/
+*.tsbuildinfo
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

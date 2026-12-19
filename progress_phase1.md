@@ -4,16 +4,23 @@
 
 ## 1. Cài dependency
 
-- [ ] Kiểm tra Node.js 22+ và package manager hiện có.
-- [ ] Cài toàn bộ dependency, kể cả thư viện desktop:
+- [x] Kiểm tra Node.js 22+ và package manager hiện có. (`Node.js v26.13.1`, `npm 11.20.0`)
+- [x] Cài toàn bộ dependency, kể cả thư viện desktop:
 
 ```bash
 npm install @google/genai sharp zod screenshot-desktop @nut-tree-fork/nut-js
 npm install -D typescript tsx @types/node vitest
 ```
 
-- [ ] Khởi tạo TypeScript config nếu chưa có; kiểm tra import và native binary trên Windows.
-- [ ] Nếu thư viện desktop không tương thích, ghi rõ lỗi và đề xuất thay thế; không để lỗi desktop chặn benchmark ảnh. Chưa thao tác chuột/bàn phím thật.
+- [x] Khởi tạo TypeScript config nếu chưa có (`tsconfig.json`); kiểm tra import và native binary trên Windows.
+  - `@google/genai@^3.12.0`: OK
+  - `zod@^4.6.7`: OK
+  - `sharp@^0.35.6`: OK (đã test SVG composite + PNG buffer)
+  - `screenshot-desktop@^1.15.8`: OK (import + `listDisplays()` trả về 1 màn hình)
+  - `typescript@^7.1.2`, `tsx@^4.23.16`, `vitest@^5.1.2`: OK
+- [x] Nếu thư viện desktop không tương thích, ghi rõ lỗi và đề xuất thay thế; không để lỗi desktop chặn benchmark ảnh. Chưa thao tác chuột/bàn phím thật.
+  - Lỗi `@nut-tree-fork/nut-js@^4.2.6` (`@nut-tree-fork/libnut-win32@2.7.5`): khi load `build/Release/libnut.node` trên Windows x64 + Node.js `v26.13.1`, tiến trình thoát ngay với mã lỗi `-1066598273` (`0xC06D007F` / `ERROR_PROC_NOT_FOUND` delay-load symbol mismatch). Không chặn Phase 1.
+  - Đề xuất thay thế cho Phase 2 trên Windows: (1) dùng `koffi` gọi trực tiếp Win32 `user32.dll` (`SendInput`, `SetCursorPos`) hoặc helper PowerShell/.NET gọi `user32.dll`, hoặc (2) kiểm chứng/chạy trên Node 22 LTS / rebuild `libnut-win32` bằng `cmake-js`.
 
 ## 2. Kết nối API và smoke test
 

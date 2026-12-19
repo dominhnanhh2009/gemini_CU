@@ -19,6 +19,8 @@ Node.js 22+ và TypeScript, chạy bằng `tsx`.
 | `@nut-tree-fork/nut-js` | Chuột và bàn phím; kiểm tra tương thích native trên Windows |
 | `typescript`, `tsx`, `@types/node`, `vitest` | Development và testing |
 
+> Ghi chú tương thích (Windows x64, Node.js v26.13.1): `@nut-tree-fork/nut-js@^4.2.6` (`@nut-tree-fork/libnut-win32@2.7.5`) bị lỗi khi nạp `build/Release/libnut.node` với mã thoát `-1066598273` (`0xC06D007F` / `ERROR_PROC_NOT_FOUND`, lỗi delay-load symbol không khớp `node.exe` bản Node 26). Lỗi này không ảnh hưởng Phase 1; khi sang Phase 2 trên Windows, cân nhắc thay bằng `koffi` gọi trực tiếp Win32 `user32.dll` (`SendInput`, `SetCursorPos`), helper PowerShell/.NET gọi `user32.dll`, hoặc kiểm chứng Node 22 LTS / rebuild `libnut-win32` qua `cmake-js`.
+
 Dùng Node.js built-in cho filesystem, CLI, biến môi trường và đo thời gian. Không dùng Playwright. Không thêm dependency nếu chưa cần.
 
 ## 3. Kiến trúc
