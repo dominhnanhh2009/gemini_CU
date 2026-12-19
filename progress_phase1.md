@@ -24,11 +24,18 @@ npm install -D typescript tsx @types/node vitest
 
 ## 2. Kết nối API và smoke test
 
-- [ ] Tạo `.env.example`, cấu hình `GEMINI_API_KEY` và model ID; bảo vệ `.env` bằng `.gitignore`.
-- [ ] Dùng SDK liệt kê model khả dụng, chọn một model Flash-Lite hoặc Flash có hỗ trợ ảnh và structured output, ưu tiên free tier. Xác nhận quota thực tế nếu có thể.
-- [ ] Gọi API bằng prompt text đơn giản.
-- [ ] Gửi một ảnh đơn giản, yêu cầu model nhận diện nội dung và định vị một mục tiêu bằng JSON.
-- [ ] Ghi model ID, latency, token usage và lỗi thực tế. Nếu thiếu key/quota, báo blocker; không giả lập kết quả thành kết quả API thật.
+- [x] Tạo `.env.example`, cấu hình `GEMINI_API_KEY` và model ID; bảo vệ `.env` (và `gem_api_key.txt`) bằng `.gitignore`.
+- [x] Dùng SDK liệt kê model khả dụng, chọn một model Flash-Lite hoặc Flash có hỗ trợ ảnh và structured output, ưu tiên free tier. Xác nhận quota thực tế nếu có thể.
+  - SDK `ai.models.list()` trả về 34 model, trong đó 23 model `gemini-*` hỗ trợ `generateContent` (gồm `gemini-2.5-flash-lite`, `gemini-2.5-flash`, `gemini-3.1-flash-lite`, `gemini-3.5-flash-lite`, `gemini-3.5-flash`...).
+  - Đã thử `gemini-2.5-flash-lite` trước: gặp lỗi thực tế `404 NOT_FOUND` ("no longer available to new users", thông báo gợi ý `models/gemini-3.5-flash-lite`).
+  - Đã chọn và xác minh `gemini-3.1-flash-lite` (hỗ trợ ảnh + structured JSON output; `usageMetadata.serviceTier = "standard"`, chưa gặp giới hạn quota trong smoke test; lưu ý API không trả trực tiếp bảng RPM/RPD còn lại nên cần giữ rate limit thận trọng ở bước sweep).
+- [x] Gọi API bằng prompt text đơn giản.
+  - Model: `gemini-3.1-flash-lite`, latency `816 ms`, output `"PONG"`, tokens: prompt `9`, candidates `2`, total `11`.
+- [x] Gửi một ảnh đơn giản, yêu cầu model nhận diện nội dung và định vị một mục tiêu bằng JSON.
+  - Ảnh PNG 800x600 (mock Settings Window có nút xanh `"Submit"` tại bbox `[560, 420, 720, 480]`, tâm `(640, 450)`).
+  - Model: `gemini-3.1-flash-lite`, latency `1758 ms`, JSON hợp lệ `{"description": "...", "x": 800, "y": 750}` → pixel `(640, 450)` (**HIT**, sai số tâm `0 px`).
+  - Tokens: prompt `1137` (1064 image + 73 text), candidates `54`, total `1191`.
+- [x] Ghi model ID, latency, token usage và lỗi thực tế. Nếu thiếu key/quota, báo blocker; không giả lập kết quả thành kết quả API thật.
 
 ## 3. Triển khai khung dự án
 
