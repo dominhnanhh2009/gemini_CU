@@ -1,0 +1,681 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AgentController,
+  assessActionSafety,
+  EMERGENCY_SHORTCUT_ACCELERATOR,
+  EmergencyHotkeyManager,
+  parseAgentModelText,
+  redactActionForLog,
+  redactSecretsInString,
+  type AgentModelClient,
+  type AgentModelRequest,
+  type AgentModelResult,
+  type GlobalShortcutApi
+} from '../src/agent/index.js';
+import {
+  DesktopActionExecutor,
+  type AllowedKeyName,
+  type CapturedMonitorFrame,
+  type ClipboardReadResult,
+  type MonitorInfo,
+  type MouseButtonName,
+  type NativeInputAdapter,
+  type ReleaseAllResult
+} from '../src/desktop/index.js';
+
+const MONITOR: MonitorInfo = {
+  id: '\\\\.\\DISPLAY1',
+  name: 'DISPLAY1 (1920x1080 @ 100%) [Primary]',
+  electronId: 1,
+  screenshotId: '\\\\.\\DISPLAY1',
+  bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+  physicalBounds: { x: 0, y: 0, width: 1920, height: 1080 },
+  scaleFactor: 1,
+  isPrimary: true
+};
+
+const DUMMY_PNG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+function fakeCapture(): Promise<CapturedMonitorFrame> {
+  return Promise.resolve({
+    rawBuffer: DUMMY_PNG,
+    sentBuffer: DUMMY_PNG,
+    width: 1920,
+    height: 1080,
+    captureSpace: 'physical',
+    monitor: MONITOR,
+    capturedAtMs: Date.now()
+  });
+}
+
+class MockAdapter implements NativeInputAdapter {
+  public readonly ops: Array<{ op: string; args: unknown[]; timeMs: number }> = [];
+  public readonly heldButtons = new Set<MouseButtonName>();
+  public readonly heldKeys: AllowedKeyName[] = [];
+  public onOp?: (op: string, count: number) => void;
+
+  private log(op: string, ...args: unknown[]): void {
+    this.ops.push({ op, args, timeMs: performance.now() });
+    this.onOp?.(op, this.ops.length);
+  }
+
+  async getScreenSize() {
+    this.log('getScreenSize');
+    return { width: 1920, height: 1080 };
+  }
+  async getMousePos() {
+    this.log('getMousePos');
+    return { x: 0, y: 0 };
+  }
+  async setMousePos(x: number, y: number) {
+    this.log('setMousePos', x, y);
+  }
+  async clickMouseBtn(b: MouseButtonName) {
+    this.log('clickMouseBtn', b);
+  }
+  async doubleClickMouseBtn(b: MouseButtonName) {
+    this.log('doubleClickMouseBtn', b);
+  }
+  async pressMouseBtn(b: MouseButtonName) {
+    this.log('pressMouseBtn', b);
+    this.heldButtons.add(b);
+  }
+  async releaseMouseBtn(b: MouseButtonName) {
+    this.log('releaseMouseBtn', b);
+    this.heldButtons.delete(b);
+  }
+  async scroll(dx: number, dy: number) {
+    this.log('scroll', dx, dy);
+  }
+  async pressKey(k: AllowedKeyName) {
+    this.log('pressKey', k);
+    this.heldKeys.push(k);
+  }
+  async releaseKey(k: AllowedKeyName) {
+    this.log('releaseKey', k);
+    const i = this.heldKeys.lastIndexOf(k);
+    if (i !== -1) this.heldKeys.splice(i, 1);
+  }
+  async typeChar(c: string) {
+    this.log('typeChar', c);
+  }
+  async getClipboard(): Promise<ClipboardReadResult> {
+    this.log('getClipboard');
+    return { available: true, text: 'prior' };
+  }
+  async setClipboard(t: string) {
+    this.log('setClipboard', t);
+  }
+  async releaseAll(forceModifiers = false): Promise<ReleaseAllResult> {
+    this.log('releaseAll', forceModifiers);
+    const b = this.heldButtons.size;
+    const k = this.heldKeys.length;
+    this.heldButtons.clear();
+    this.heldKeys.length = 0;
+    return { releasedButtonsCount: b, releasedKeysCount: k, forcedModifiers: forceModifiers };
+  }
+  async shutdown() {
+    this.log('shutdown');
+  }
+}
+
+class FakeGlobalShortcut implements GlobalShortcutApi {
+  public shouldFail = false;
+  public readonly registeredMap = new Map<string, () => void>();
+
+  register(accel: string, cb: () => void): boolean {
+    if (this.shouldFail) return false;
+    this.registeredMap.set(accel, cb);
+    return true;
+  }
+  isRegistered(accel: string): boolean {
+    return this.registeredMap.has(accel);
+  }
+  unregister(accel: string): void {
+    this.registeredMap.delete(accel);
+  }
+  trigger(accel = EMERGENCY_SHORTCUT_ACCELERATOR): void {
+    this.registeredMap.get(accel)?.();
+  }
+}
+
+function waitForCondition(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
+  const start = Date.now();
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      if (predicate()) return resolve();
+      if (Date.now() - start > timeoutMs) return reject(new Error('Timed out waiting for condition'));
+      setTimeout(check, 5);
+    };
+    check();
+  });
+}
+
+describe('Safety assessment, redaction, and Gemini response parsing', () => {
+  it('validates single-action model JSON and strips null optional fields while rejecting invalid payloads', () => {
+    const ok = parseAgentModelText(
+      JSON.stringify({
+        status: 'Clicking the search field',
+        requiresConfirmation: false,
+        action: { type: 'click', x: 500, y: 250, dx: null, dy: null, text: null }
+      })
+    );
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.action).toEqual({ type: 'click', x: 500, y: 250 });
+    }
+
+    // Reject col/row, out-of-range, emergency shortcut, malformed JSON
+    expect(
+      parseAgentModelText(JSON.stringify({ status: 'bad', action: { type: 'click', col: 5, row: 2 } })).ok
+    ).toBe(false);
+    expect(
+      parseAgentModelText(JSON.stringify({ status: 'bad', action: { type: 'click', x: 1001, y: 500 } })).ok
+    ).toBe(false);
+    expect(
+      parseAgentModelText(
+        JSON.stringify({ status: 'bad', action: { type: 'press', keys: ['Ctrl', 'Shift', 'F12'] } })
+      ).ok
+    ).toBe(false);
+    expect(parseAgentModelText('{not-json').ok).toBe(false);
+  });
+
+  it('flags sensitive actions and redacts secrets/tokens', () => {
+    expect(assessActionSafety({ type: 'press', keys: ['Shift', 'Delete'] }, 'Remove file').requiresConfirmation).toBe(
+      true
+    );
+    expect(assessActionSafety({ type: 'click', x: 100, y: 100 }, 'Click Send Email button').requiresConfirmation).toBe(
+      true
+    );
+    const keyAssess = assessActionSafety(
+      { type: 'type', text: 'AIzaSyDummySecretKey123456789012345' },
+      'Enter key'
+    );
+    expect(keyAssess.requiresConfirmation).toBe(true);
+    expect(keyAssess.containsPotentialSecret).toBe(true);
+
+    const redacted = redactActionForLog({ type: 'type', text: 'AIzaSyDummySecretKey123456789012345' });
+    expect(String(redacted.text)).toContain('[REDACTED');
+    expect(redactSecretsInString('Error with AIzaSyDummySecretKey123456789012345 failed')).not.toContain('AIza');
+  });
+});
+
+describe('EmergencyHotkeyManager fail-closed behavior', () => {
+  it('disables Start when Ctrl+Shift+F12 registration fails and allows Start when registered', () => {
+    const fakeGs = new FakeGlobalShortcut();
+    fakeGs.shouldFail = true;
+    const hotkey = new EmergencyHotkeyManager(fakeGs);
+
+    const failRes = hotkey.register(() => {});
+    expect(failRes.registered).toBe(false);
+    expect(hotkey.isRegistered()).toBe(false);
+
+    const adapter = new MockAdapter();
+    const controller = new AgentController({
+      modelClient: {
+        model: 'mock-model',
+        nextAction: async () => ({
+          ok: true,
+          model: 'mock-model',
+          status: 'done',
+          requiresConfirmation: false,
+          action: { type: 'done', message: 'ok' },
+          rawText: '{}',
+          latencyMs: 1,
+          usage: null
+        })
+      },
+      executor: new DesktopActionExecutor(adapter),
+      captureFrame: fakeCapture,
+      verifyHotkeyRegistered: () => hotkey.verifyStillRegistered()
+    });
+
+    expect(controller.canStart()).toBe(false);
+    expect(controller.start({ task: 'Test', monitor: MONITOR, inputSpace: 'physical' }).ok).toBe(false);
+
+    // Succeed registration -> Start is enabled
+    fakeGs.shouldFail = false;
+    const okRes = hotkey.register(() => {
+      void controller.stop('Global shortcut Ctrl+Shift+F12');
+    });
+    expect(okRes.registered).toBe(true);
+    expect(controller.canStart()).toBe(true);
+  });
+});
+
+describe('AgentController lifecycle, pacing, confirmation, and STOP guarantees', () => {
+  it('completes a dry-run session with bounded history and zero OS input', async () => {
+    const adapter = new MockAdapter();
+    const seenHistoryLengths: number[] = [];
+    let callNum = 0;
+
+    const modelClient: AgentModelClient = {
+      model: 'mock-gemini',
+      async nextAction(req: AgentModelRequest): Promise<AgentModelResult> {
+        callNum++;
+        seenHistoryLengths.push(req.history.length);
+        if (callNum <= 4) {
+          return {
+            ok: true,
+            model: 'mock-gemini',
+            status: `Step ${callNum}`,
+            requiresConfirmation: false,
+            action: { type: 'click', x: 100 * callNum, y: 200 },
+            rawText: '{}',
+            latencyMs: 5,
+            usage: { promptTokens: 100, candidatesTokens: 20, totalTokens: 120 }
+          };
+        }
+        return {
+          ok: true,
+          model: 'mock-gemini',
+          status: 'Finished',
+          requiresConfirmation: false,
+          action: { type: 'done', message: 'Task complete' },
+          rawText: '{}',
+          latencyMs: 5,
+          usage: { promptTokens: 100, candidatesTokens: 15, totalTokens: 115 }
+        };
+      }
+    };
+
+    const controller = new AgentController({
+      modelClient,
+      executor: new DesktopActionExecutor(adapter),
+      captureFrame: fakeCapture,
+      verifyHotkeyRegistered: () => true
+    });
+
+    const startRes = controller.start({
+      task: 'Dry-run test',
+      monitor: MONITOR,
+      inputSpace: 'physical',
+      dryRun: true,
+      requestIntervalMs: 0,
+      uiSettleMs: 0,
+      historyLimit: 2
+    });
+    expect(startRes.ok).toBe(true);
+
+    await waitForCondition(() => controller.getState() === 'DONE');
+    const snap = controller.getSnapshot();
+    expect(snap.step).toBe(5);
+    expect(snap.totalTokens.totalTokens).toBe(595);
+    // History length was bounded at historyLimit = 2
+    expect(seenHistoryLengths).toEqual([0, 1, 2, 2, 2]);
+    // Zero OS input calls during dry-run
+    expect(adapter.ops).toHaveLength(0);
+  });
+
+  it('pauses for confirmation on sensitive actions and skips OS input when rejected', async () => {
+    const adapter = new MockAdapter();
+    let step = 0;
+    const modelClient: AgentModelClient = {
+      model: 'mock-gemini',
+      async nextAction(): Promise<AgentModelResult> {
+        step++;
+        if (step === 1) {
+          return {
+            ok: true,
+            model: 'mock-gemini',
+            status: 'Click Delete button to permanently erase file',
+            requiresConfirmation: true,
+            confirmationReason: 'Permanent deletion',
+            action: { type: 'click', x: 500, y: 500 },
+            rawText: '{}',
+            latencyMs: 5,
+            usage: null
+          };
+        }
+        return {
+          ok: true,
+          model: 'mock-gemini',
+          status: 'Stopping after user rejected',
+          requiresConfirmation: false,
+          action: { type: 'done', message: 'Did not delete' },
+          rawText: '{}',
+          latencyMs: 5,
+          usage: null
+        };
+      }
+    };
+
+    const controller = new AgentController({
+      modelClient,
+      executor: new DesktopActionExecutor(adapter),
+      captureFrame: fakeCapture,
+      verifyHotkeyRegistered: () => true
+    });
+
+    controller.start({
+      task: 'Clean up',
+      monitor: MONITOR,
+      inputSpace: 'physical',
+      dryRun: false,
+      requestIntervalMs: 0,
+      uiSettleMs: 0
+    });
+
+    await waitForCondition(() => controller.getState() === 'AWAITING_CONFIRMATION');
+    expect(controller.getSnapshot().pendingConfirmation?.kind).toBe('sensitive_action');
+    expect(adapter.ops).toHaveLength(0);
+
+    // Reject sensitive action
+    controller.respondToConfirmation(false, 'Do not delete');
+    await waitForCondition(() => controller.getState() === 'DONE');
+    expect(adapter.ops).toHaveLength(0);
+  });
+
+  it('STOP during API wait AND delayed/late response: discards late response with zero OS input', async () => {
+    const adapter = new MockAdapter();
+    let resolveLateResponse!: (res: AgentModelResult) => void;
+    let inApiWait = false;
+
+    const modelClient: AgentModelClient = {
+      model: 'mock-gemini',
+      nextAction(): Promise<AgentModelResult> {
+        inApiWait = true;
+        // Deliberately ignores AbortSignal to prove late-response rejection works even if HTTP doesn't abort
+        return new Promise<AgentModelResult>((resolve) => {
+          resolveLateResponse = resolve;
+        });
+      }
+    };
+
+    const controller = new AgentController({
+      modelClient,
+      executor: new DesktopActionExecutor(adapter),
+      captureFrame: fakeCapture,
+      verifyHotkeyRegistered: () => true
+    });
+
+    controller.start({
+      task: 'Slow API test',
+      monitor: MONITOR,
+      inputSpace: 'physical',
+      dryRun: false,
+      requestIntervalMs: 0,
+      uiSettleMs: 0
+    });
+
+    await waitForCondition(() => inApiWait);
+
+    // Trigger STOP while API call is still pending
+    const stopPromise = controller.stop('Emergency stop during API wait');
+
+    // Simulate delayed response arriving 40ms AFTER STOP was triggered
+    await new Promise((r) => setTimeout(r, 40));
+    resolveLateResponse({
+      ok: true,
+      model: 'mock-gemini',
+      status: 'Late click that MUST be discarded',
+      requiresConfirmation: false,
+      action: { type: 'click', x: 500, y: 500 },
+      rawText: '{}',
+      latencyMs: 50,
+      usage: null
+    });
+
+    const stopRes = await stopPromise;
+    expect(stopRes.stopped).toBe(true);
+    expect(controller.getState()).toBe('STOPPED');
+
+    // Wait an extra 50ms to confirm ZERO subsequent OS clicks occurred
+    await new Promise((r) => setTimeout(r, 50));
+    const inputOps = adapter.ops.filter((o) => o.op !== 'releaseAll');
+    expect(inputOps).toHaveLength(0);
+  });
+
+  it('STOP during PAUSE and pause/resume requiring fresh capture', async () => {
+    const adapter = new MockAdapter();
+    let captureCount = 0;
+    let reqCount = 0;
+    let firstReqStarted = false;
+
+    const modelClient: AgentModelClient = {
+      model: 'mock-gemini',
+      nextAction(req: AgentModelRequest): Promise<AgentModelResult> {
+        reqCount++;
+        if (reqCount === 1) {
+          firstReqStarted = true;
+          return new Promise<AgentModelResult>((resolve) => {
+            req.signal?.addEventListener('abort', () => {
+              resolve({
+                ok: false,
+                model: 'mock-gemini',
+                errorType: 'cancelled',
+                errorMessage: 'Aborted on pause',
+                httpStatus: null,
+                rawText: null,
+                latencyMs: 10,
+                usage: null
+              });
+            });
+          });
+        }
+        return new Promise<AgentModelResult>(() => {
+          // Stay pending on 2nd request until paused/stopped
+        });
+      }
+    };
+
+    const controller = new AgentController({
+      modelClient,
+      executor: new DesktopActionExecutor(adapter),
+      captureFrame: async () => {
+        captureCount++;
+        return fakeCapture();
+      },
+      verifyHotkeyRegistered: () => true
+    });
+
+    controller.start({
+      task: 'Pause test',
+      monitor: MONITOR,
+      inputSpace: 'physical',
+      dryRun: false,
+      requestIntervalMs: 0,
+      uiSettleMs: 0
+    });
+
+    await waitForCondition(() => firstReqStarted);
+    expect(captureCount).toBe(1);
+
+    // Pause during 1st API request
+    expect(controller.pause()).toBe(true);
+    expect(controller.getState()).toBe('PAUSED');
+
+    // Resume must perform a FRESH screenshot capture (captureCount becomes 2)
+    expect(controller.resume().ok).toBe(true);
+    await waitForCondition(() => captureCount === 2 && reqCount === 2);
+
+    // Pause again, then STOP while paused
+    expect(controller.pause()).toBe(true);
+    expect(controller.getState()).toBe('PAUSED');
+
+    const stopRes = await controller.stop('Stop while paused');
+    expect(stopRes.stopped).toBe(true);
+    expect(stopRes.stopLatencyMs).toBeLessThan(100);
+    expect(controller.getState()).toBe('STOPPED');
+    expect(adapter.ops.filter((o) => o.op !== 'releaseAll')).toHaveLength(0);
+  });
+
+  it('STOP during active drag and active type releases held inputs with low latency and no subsequent input', async () => {
+    // 1. STOP during active drag
+    const dragAdapter = new MockAdapter();
+    let dragStepsSeen = 0;
+    let dragController!: AgentController;
+    let dragStopPromise: Promise<{ stopped: boolean; stopLatencyMs: number }> | null = null;
+
+    dragAdapter.onOp = (op) => {
+      if (op === 'setMousePos') {
+        dragStepsSeen++;
+        if (dragStepsSeen === 4 && !dragStopPromise) {
+          dragStopPromise = dragController.stop('Stop mid-drag');
+        }
+      }
+    };
+
+    const dragModel: AgentModelClient = {
+      model: 'mock-gemini',
+      async nextAction(): Promise<AgentModelResult> {
+        return {
+          ok: true,
+          model: 'mock-gemini',
+          status: 'Dragging slider',
+          requiresConfirmation: false,
+          action: { type: 'drag', fromX: 100, fromY: 100, toX: 900, toY: 900, durationMs: 1000 },
+          rawText: '{}',
+          latencyMs: 2,
+          usage: null
+        };
+      }
+    };
+
+    dragController = new AgentController({
+      modelClient: dragModel,
+      executor: new DesktopActionExecutor(dragAdapter, { dragStepIntervalMs: 10 }),
+      captureFrame: fakeCapture,
+      verifyHotkeyRegistered: () => true
+    });
+
+    dragController.start({
+      task: 'Drag test',
+      monitor: MONITOR,
+      inputSpace: 'physical',
+      dryRun: false,
+      requestIntervalMs: 0,
+      uiSettleMs: 0
+    });
+
+    await waitForCondition(() => dragStopPromise !== null);
+    const dragStopRes = await dragStopPromise!;
+    expect(dragStopRes.stopped).toBe(true);
+    expect(dragStopRes.stopLatencyMs).toBeLessThan(100);
+    expect(dragAdapter.heldButtons.size).toBe(0);
+    expect(dragAdapter.heldKeys).toHaveLength(0);
+    const opsAtDragStop = dragAdapter.ops.length;
+    await new Promise((r) => setTimeout(r, 40));
+    expect(dragAdapter.ops.length).toBe(opsAtDragStop);
+
+    // 2. STOP during active type
+    const typeAdapter = new MockAdapter();
+    let typedCount = 0;
+    let typeController!: AgentController;
+    let typeStopPromise: Promise<{ stopped: boolean; stopLatencyMs: number }> | null = null;
+
+    typeAdapter.onOp = (op) => {
+      if (op === 'typeChar') {
+        typedCount++;
+        if (typedCount === 5 && !typeStopPromise) {
+          typeStopPromise = typeController.stop('Stop mid-type');
+        }
+      }
+    };
+
+    const typeModel: AgentModelClient = {
+      model: 'mock-gemini',
+      async nextAction(): Promise<AgentModelResult> {
+        return {
+          ok: true,
+          model: 'mock-gemini',
+          status: 'Typing sample text',
+          requiresConfirmation: false,
+          action: { type: 'type', text: 'abcdefghijklmnopqrstuvwxyz0123456789' },
+          rawText: '{}',
+          latencyMs: 2,
+          usage: null
+        };
+      }
+    };
+
+    typeController = new AgentController({
+      modelClient: typeModel,
+      executor: new DesktopActionExecutor(typeAdapter, { typeCharDelayMs: 10 }),
+      captureFrame: fakeCapture,
+      verifyHotkeyRegistered: () => true
+    });
+
+    typeController.start({
+      task: 'Type test',
+      monitor: MONITOR,
+      inputSpace: 'physical',
+      dryRun: false,
+      requestIntervalMs: 0,
+      uiSettleMs: 0
+    });
+
+    await waitForCondition(() => typeStopPromise !== null);
+    const typeStopRes = await typeStopPromise!;
+    expect(typeStopRes.stopped).toBe(true);
+    expect(typeStopRes.stopLatencyMs).toBeLessThan(100);
+    expect(typedCount).toBe(5);
+    expect(typeAdapter.heldKeys).toHaveLength(0);
+    const opsAtTypeStop = typeAdapter.ops.length;
+    await new Promise((r) => setTimeout(r, 40));
+    expect(typeAdapter.ops.length).toBe(opsAtTypeStop);
+  });
+
+  it('enforces request pacing, handles 429/invalid JSON, and stops cleanly on shutdown', async () => {
+    const adapter = new MockAdapter();
+    const requestTimestamps: number[] = [];
+    let attempt = 0;
+
+    const modelClient: AgentModelClient = {
+      model: 'mock-gemini',
+      async nextAction(): Promise<AgentModelResult> {
+        requestTimestamps.push(performance.now());
+        attempt++;
+        if (attempt === 1) {
+          return {
+            ok: false,
+            model: 'mock-gemini',
+            errorType: 'invalid_response',
+            errorMessage: 'Malformed JSON',
+            httpStatus: null,
+            rawText: '{bad',
+            latencyMs: 5,
+            usage: null
+          };
+        }
+        return {
+          ok: false,
+          model: 'mock-gemini',
+          errorType: 'api_error',
+          errorMessage: '429 Too Many Requests',
+          httpStatus: 429,
+          rawText: null,
+          latencyMs: 5,
+          usage: null
+        };
+      }
+    };
+
+    const controller = new AgentController({
+      modelClient,
+      executor: new DesktopActionExecutor(adapter),
+      captureFrame: fakeCapture,
+      verifyHotkeyRegistered: () => true
+    });
+
+    controller.start({
+      task: 'Pacing and errors test',
+      monitor: MONITOR,
+      inputSpace: 'physical',
+      dryRun: false,
+      requestIntervalMs: 60,
+      backoff429BaseMs: 30,
+      maxConsecutiveErrors: 2,
+      uiSettleMs: 0
+    });
+
+    await waitForCondition(() => controller.getState() === 'ERROR');
+    expect(requestTimestamps).toHaveLength(2);
+    expect(requestTimestamps[1]! - requestTimestamps[0]!).toBeGreaterThanOrEqual(45);
+    expect(controller.getSnapshot().lastError).toContain('2 consecutive');
+
+    // Shutdown on idle/error state succeeds cleanly
+    const shutRes = await controller.shutdown('Test shutdown');
+    expect(shutRes.stopped).toBe(true);
+  });
+});

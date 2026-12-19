@@ -42,11 +42,31 @@ Read SPEC.md, progress_phase1.md and SPEC_COMPUTER_USE.md first. Inspect the rep
   - Note: DPI scaling (`150%`) and negative multi-monitor origins were verified in unit tests (`tests/desktop.test.ts`); this machine currently has a single `1920x1080 @ 100%` display attached.
 
 ## 3. Agent and safety
-- [ ] Reuse Gemini client and optional mesh; one action per request, bounded history.
-- [ ] Implement state machine, dry-run, confirmation, request pacing, timeout and session limits.
-- [ ] Implement cancellation/session ID, late-response rejection, serialized input and cleanup.
-- [ ] Register global Ctrl+Shift+F12; disable Start if registration fails.
-- [ ] Test stop during API wait, delayed response, pause, drag/type and shutdown. Measure actual stop latency and verify no subsequent input or stuck keys.
+- [x] Reuse Gemini client and optional mesh; one action per request, bounded history.
+  - Implemented `src/agent/gemini-agent.ts` (`GeminiAgentClient`, `listAvailableGeminiModels`, `buildAgentSystemPrompt`, `buildAgentUserPrompt`, `parseAgentModelText`) reusing Phase 1 `resolveGeminiConfig`/`loadEnvFileIfPresent`/`TokenUsage` (`src/vision/gemini.ts`) and optional in-memory SVG mesh (`src/vision/mesh.ts` via `captureMonitor`).
+  - Uses normalized `0..1000` integer coordinates only (never `col`/`row`), structured JSON output returning strictly one validated `AgentAction` per request, bounded action history (`historyLimit = 10` default, no screenshot history growth), `AbortSignal` + `timeoutMs` cancellation, and explicit prompt-injection defense treating screenshot text as untrusted data.
+- [x] Implement state machine, dry-run, confirmation, request pacing, timeout and session limits.
+  - Implemented `src/agent/controller.ts` (`AgentController`) and `src/agent/safety.ts` (`assessActionSafety`, `redactActionForLog`, `redactSecretsInString`, `SessionLogger`).
+  - Full state machine: `IDLE`, `RUNNING`, `PAUSED`, `AWAITING_CONFIRMATION`, `STOPPING`, `STOPPED`, `DONE`, `ERROR`.
+  - Defaults match spec: `dryRun: true`, `meshEnabled: true`, `meshCellSize: 32`, `requestIntervalMs: 10000`, `maxSteps: 30`, `maxRuntimeMs: 600000` (10 min), `requestTimeoutMs: 30000`, `maxConsecutiveErrors: 3`, HTTP 429 exponential backoff (cancellable; no stale-action retries).
+  - Confirmation pauses in `AWAITING_CONFIRMATION` for both `ask_user` and sensitive/irreversible actions (combining deterministic chord/verb/secret heuristics with optional model hint) and redacts secrets/tokens in logs.
+- [x] Implement cancellation/session ID, late-response rejection, serialized input and cleanup.
+  - Every `start()` creates a unique UUID `sessionId`, `AbortController`, and monotonic `stepGeneration`.
+  - `stop()` invalidates `activeSessionId` immediately, increments `stepGeneration`, aborts session/step `AbortController`s, races in-flight capture/model calls with `AbortSignal` (`raceWithAbort`) so hung requests never block STOP, discards any late responses, awaits `executor.waitForQuiescent()`, runs `executor.emergencyReleaseAll(true)`, and blocks new starts until quiescent.
+  - `pause()` aborts the in-flight step and discards any late pre-pause response; `resume()` always captures a fresh screenshot.
+- [x] Register global Ctrl+Shift+F12; disable Start if registration fails.
+  - Implemented `src/agent/emergency-hotkey.ts` (`EmergencyHotkeyManager` for `CommandOrControl+Shift+F12` / `Ctrl+Shift+F12`) wired into `AgentController.canStart()` / `start()` and per-step `verifyHotkeyRegistered()` fail-closed guard.
+  - Verified in unit tests (`tests/agent.test.ts`): registration failure disables `canStart()` and rejects `start()`. Verified live under Electron `v45.8.2` on Windows 11: `globalShortcut.register('CommandOrControl+Shift+F12')` returned `true`, `isRegistered` verified `true`, and `unregister` cleaned up cleanly.
+- [x] Test stop during API wait, delayed response, pause, drag/type and shutdown. Measure actual stop latency and verify no subsequent input or stuck keys.
+  - **Simulated / unit tests (`tests/agent.test.ts`, 9/9 passed):**
+    - STOP during API wait + delayed response resolving 40 ms after STOP: late response discarded, `0` OS input calls.
+    - STOP during `PAUSED` + pause/resume fresh capture check: stop latency `< 100 ms`, `0` OS input calls.
+    - STOP during active `drag` and `type`: stop latency `< 100 ms`, `0` held buttons/keys, `0` subsequent ops after STOP.
+    - Request pacing, HTTP 429/invalid JSON handling (`maxConsecutiveErrors`), confirmation rejection, dry-run zero OS input, and `shutdown()` all passed.
+  - **Real Windows OS / Electron worker tests (live `NutWorkerClient` + disposable Electron window, exit `0`):**
+    - Live STOP during 1500 ms real OS `drag` (interrupted at ~200 ms): measured **`stopLatencyMs = 99 ms`** (includes waiting for current atomic `setMousePos` + releasing left button + `emergencyReleaseAll(true)`), `dragReleased = true`, `dragDown = false`, `dragMoves` froze at `9` (`9` after 200 ms -> `0` subsequent moves).
+    - Live STOP during 40-char real OS `type` (interrupted at ~180 ms): measured **`stopLatencyMs = 129 ms`**, typed text stopped cleanly at `"ABCDEFG"` (`"ABCDEFG"` after 200 ms -> `0` subsequent chars).
+    - Final modifier check confirmed `ctrl/shift/alt/meta` all `false` (no stuck keys/buttons); `worker.shutdown()` completed in **`123 ms`**.
 
 ## 4. Electron UI
 - [ ] Create secure main/preload/renderer IPC and plain HTML/CSS/TS interface.
